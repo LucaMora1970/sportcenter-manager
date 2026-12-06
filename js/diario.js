@@ -369,7 +369,11 @@ function syncCampoField(rowEl) {
   const richiedeCampo = disciplina !== CAMPO_ALTRA_DISCIPLINA && disciplinaConCampo && !tipoEsclude && campiDisponibili;
 
   campoSelect.required = richiedeCampo;
-  campoField.classList.toggle("hidden", !disciplinaConCampo || tipoEsclude);
+  // Preparatore atletico: campo sempre visibile (facoltativo) anche se il
+  // tipo attività è "niente campo", perché serve a segnare quando usa un
+  // campo di tennis/squash e quindi la quota campo.
+  const nascondi = !disciplinaConCampo || (tipoEsclude && disciplina !== CAMPO_ALTRA_DISCIPLINA);
+  campoField.classList.toggle("hidden", nascondi);
 }
 
 function syncAllievoField(rowEl) {
