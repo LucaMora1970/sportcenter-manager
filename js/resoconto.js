@@ -260,7 +260,10 @@ function trovaQuotaCampoMatch(entry, campiById, quoteCampoList, tariffeCampiList
   }
 
   const campo = campiById[(entry.campoDisciplina || entry.disciplina) + "|" + entry.campoNumero];
-  const posizione = campo ? campo.posizione : null;
+  // I campi squash non hanno una posizione impostata, ma sono interni:
+  // senza questo una quota "Interno" non li troverebbe mai.
+  const discCampo = entry.campoDisciplina || entry.disciplina;
+  const posizione = campo ? (campo.posizione || (discCampo === "squash" ? "interno" : null)) : null;
   const tipoGiorno = domenicaOFestivo(entry.data) ? "domenica_festivo" : "feriale";
 
   let candidates = quoteCampoList
