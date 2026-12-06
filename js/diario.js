@@ -23,7 +23,13 @@ function todayISO() {
 }
 
 // Disciplina senza campi propri che può usare quelli di tennis/squash.
-const CAMPO_ALTRA_DISCIPLINA = "preparatore-atletico";
+// L'id lo sceglie chi crea la disciplina in Configurazione (può essere
+// "preparatore-atletico", "preparatore_atletico"...): si riconosce da id
+// o nome che contengono "preparator".
+function usaCampiAltrui(disciplinaId) {
+  const nome = (typeof disciplinaLabel === "function" ? disciplinaLabel(disciplinaId) : "") || "";
+  return /preparator/i.test(String(disciplinaId || "")) || /preparator/i.test(nome);
+}
 
 // ---------- Caricamento cataloghi (tipi attività, campi, gruppo padel) ----------
 
@@ -134,7 +140,7 @@ function populateRowDependents(rowEl) {
   // Preparatore atletico: nessun campo proprio, ma può lavorare su un
   // campo di tennis o squash (facoltativo): serve per addebitare la quota
   // campo solo quando lo usa davvero. Il valore è "disciplina|numero".
-  const campiPerDisciplina = (disciplina === CAMPO_ALTRA_DISCIPLINA
+  const campiPerDisciplina = (usaCampiAltrui(disciplina)
     ? campiCache.filter(c => ["tennis", "squash"].includes(c.disciplina))
     : campiCache.filter(c => c.disciplina === disciplina))
     .sort((a, b) => (a.disciplina || "").localeCompare(b.disciplina || "") || (a.numero || "").localeCompare(b.numero || "", undefined, { numeric: true }));
@@ -142,7 +148,7 @@ function populateRowDependents(rowEl) {
   const campoUnico = disciplina === "padel" && campiPerDisciplina.length === 1;
   populateSelect(
     campoSelect,
-    campiPerDisciplina.map(c => disciplina === CAMPO_ALTRA_DISCIPLINA
+    campiPerDisciplina.map(c => usaCampiAltrui(disciplina)
       ? { id: c.disciplina + "|" + c.numero, label: disciplinaLabel(c.disciplina) + " – Campo " + c.numero }
       : { id: c.numero, label: "Campo " + c.numero }),
     campoUnico ? undefined : "—"
@@ -364,15 +370,15 @@ function syncCampoField(rowEl) {
   const campoSelect = rowEl.querySelector(".row-campo");
   const campiDisponibili = campoSelect.querySelectorAll('option:not([value=""])').length > 0;
 
-  const disciplinaConCampo = ["tennis", "squash", "padel", CAMPO_ALTRA_DISCIPLINA].includes(disciplina);
+  const disciplinaConCampo = ["tennis", "squash", "padel"].includes(disciplina) || usaCampiAltrui(disciplina);
   const tipoEsclude = tipo && tipo.richiedeCampo === false;
-  const richiedeCampo = disciplina !== CAMPO_ALTRA_DISCIPLINA && disciplinaConCampo && !tipoEsclude && campiDisponibili;
+  const richiedeCampo = !usaCampiAltrui(disciplina) && disciplinaConCampo && !tipoEsclude && campiDisponibili;
 
   campoSelect.required = richiedeCampo;
   // Preparatore atletico: campo sempre visibile (facoltativo) anche se il
   // tipo attività è "niente campo", perché serve a segnare quando usa un
   // campo di tennis/squash e quindi la quota campo.
-  const nascondi = !disciplinaConCampo || (tipoEsclude && disciplina !== CAMPO_ALTRA_DISCIPLINA);
+  const nascondi = !disciplinaConCampo || (tipoEsclude && !usaCampiAltrui(disciplina));
   campoField.classList.toggle("hidden", nascondi);
 }
 
@@ -518,7 +524,7 @@ async function estraiEntryDaRiga(rowEl, dataVal) {
   if (oraInizio) entry.oraInizio = oraInizio;
   if (oraFine) entry.oraFine = oraFine;
   if (campoSel.value) {
-    if (disciplina === CAMPO_ALTRA_DISCIPLINA) {
+    if (usaCampiAltrui(disciplina)) {
       const [campoDisciplina, campoNumero] = campoSel.value.split("|");
       entry.campoDisciplina = campoDisciplina;
       entry.campoNumero = campoNumero;
