@@ -259,7 +259,7 @@ function trovaQuotaCampoMatch(entry, campiById, quoteCampoList, tariffeCampiList
     if (tariffaEsterno != null) return { importo: tariffaEsterno, tariffaEsterno: true };
   }
 
-  const campo = campiById[entry.disciplina + "|" + entry.campoNumero];
+  const campo = campiById[(entry.campoDisciplina || entry.disciplina) + "|" + entry.campoNumero];
   const posizione = campo ? campo.posizione : null;
   const tipoGiorno = domenicaOFestivo(entry.data) ? "domenica_festivo" : "feriale";
 
@@ -782,7 +782,7 @@ function linkCorrezioneVoce(en) {
 
 function entryRowHtml(en, opts = {}) {
   const metaParts = [];
-  if (en.campoNumero) metaParts.push("Campo " + en.campoNumero);
+  if (en.campoNumero) metaParts.push((en.campoDisciplina ? disciplinaLabel(en.campoDisciplina) + " " : "") + "Campo " + en.campoNumero);
   if (en.tipoGruppoNome) metaParts.push(en.tipoGruppoNome);
   if (nomiAllievi(en)) metaParts.push("Allievo: " + nomiAllievi(en));
   if (opts.mostraMaestro && en.userNome) metaParts.push("Maestro: " + en.userNome);

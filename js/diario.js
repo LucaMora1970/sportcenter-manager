@@ -22,6 +22,9 @@ function todayISO() {
   return d.toISOString().slice(0, 10);
 }
 
+// Disciplina senza campi propri che può usare quelli di tennis/squash.
+const CAMPO_ALTRA_DISCIPLINA = "preparatore-atletico";
+
 // ---------- Caricamento cataloghi (tipi attività, campi, gruppo padel) ----------
 
 async function loadCatalogs() {
@@ -128,14 +131,20 @@ function populateRowDependents(rowEl) {
   // Campo obbligatorio per tennis/squash (più campi tra cui scegliere) e per
   // il padel (un solo campo: si preseleziona da solo, niente placeholder "—"
   // da dover cambiare a mano).
-  const campiPerDisciplina = campiCache
-    .filter(c => c.disciplina === disciplina)
-    .sort((a, b) => (a.numero || "").localeCompare(b.numero || "", undefined, { numeric: true }));
+  // Preparatore atletico: nessun campo proprio, ma può lavorare su un
+  // campo di tennis o squash (facoltativo): serve per addebitare la quota
+  // campo solo quando lo usa davvero. Il valore è "disciplina|numero".
+  const campiPerDisciplina = (disciplina === CAMPO_ALTRA_DISCIPLINA
+    ? campiCache.filter(c => ["tennis", "squash"].includes(c.disciplina))
+    : campiCache.filter(c => c.disciplina === disciplina))
+    .sort((a, b) => (a.disciplina || "").localeCompare(b.disciplina || "") || (a.numero || "").localeCompare(b.numero || "", undefined, { numeric: true }));
   const campoSelect = rowEl.querySelector(".row-campo");
   const campoUnico = disciplina === "padel" && campiPerDisciplina.length === 1;
   populateSelect(
     campoSelect,
-    campiPerDisciplina.map(c => ({ id: c.numero, label: "Campo " + c.numero })),
+    campiPerDisciplina.map(c => disciplina === CAMPO_ALTRA_DISCIPLINA
+      ? { id: c.disciplina + "|" + c.numero, label: disciplinaLabel(c.disciplina) + " – Campo " + c.numero }
+      : { id: c.numero, label: "Campo " + c.numero }),
     campoUnico ? undefined : "—"
   );
   // Obbligatorio/mostrato dipende anche dal tipo attività scelto (vedi
@@ -276,6 +285,7 @@ function orarioRiga(rowEl) {
 // solo con "Nr. ore") non sono confrontabili e vengono ignorate.
 function vociSiSovrappongono(a, b) {
   return a.disciplina === b.disciplina
+    && (a.campoDisciplina || "") === (b.campoDisciplina || "")
     && a.campoNumero && b.campoNumero && a.campoNumero === b.campoNumero
     && a.oraInizio && a.oraFine && b.oraInizio && b.oraFine
     && a.oraInizio < b.oraFine && b.oraInizio < a.oraFine;
@@ -354,9 +364,9 @@ function syncCampoField(rowEl) {
   const campoSelect = rowEl.querySelector(".row-campo");
   const campiDisponibili = campoSelect.querySelectorAll('option:not([value=""])').length > 0;
 
-  const disciplinaConCampo = ["tennis", "squash", "padel"].includes(disciplina);
+  const disciplinaConCampo = ["tennis", "squash", "padel", CAMPO_ALTRA_DISCIPLINA].includes(disciplina);
   const tipoEsclude = tipo && tipo.richiedeCampo === false;
-  const richiedeCampo = disciplinaConCampo && !tipoEsclude && campiDisponibili;
+  const richiedeCampo = disciplina !== CAMPO_ALTRA_DISCIPLINA && disciplinaConCampo && !tipoEsclude && campiDisponibili;
 
   campoSelect.required = richiedeCampo;
   campoField.classList.toggle("hidden", !disciplinaConCampo || tipoEsclude);
@@ -503,7 +513,15 @@ async function estraiEntryDaRiga(rowEl, dataVal) {
 
   if (oraInizio) entry.oraInizio = oraInizio;
   if (oraFine) entry.oraFine = oraFine;
-  if (campoSel.value) entry.campoNumero = campoSel.value;
+  if (campoSel.value) {
+    if (disciplina === CAMPO_ALTRA_DISCIPLINA) {
+      const [campoDisciplina, campoNumero] = campoSel.value.split("|");
+      entry.campoDisciplina = campoDisciplina;
+      entry.campoNumero = campoNumero;
+    } else {
+      entry.campoNumero = campoSel.value;
+    }
+  }
   // Sempre scritto esplicitamente (mai omesso come gli altri campi
   // opzionali): in modifica, onSalvaModificaVoce fa un update() con solo i
   // campi restituiti da qui, quindi se il maestro toglie la spunta va
@@ -711,7 +729,7 @@ function renderEntries(entries) {
     total += en.ore || 0;
 
     const metaParts = [];
-    if (en.campoNumero) metaParts.push("Campo " + en.campoNumero);
+    if (en.campoNumero) metaParts.push((en.campoDisciplina ? disciplinaLabel(en.campoDisciplina) + " " : "") + "Campo " + en.campoNumero);
     if (en.tipoUtenzaNome) metaParts.push(en.tipoUtenzaNome);
     if (en.tipoGruppoNome) metaParts.push(en.tipoGruppoNome);
     if (nomiAllievi(en)) metaParts.push("Allievo: " + nomiAllievi(en));
@@ -823,7 +841,7 @@ function renderVociDaApprovare(entries) {
 
   list.innerHTML = entries.map(en => {
     const metaParts = [formatDataBreve(en.data)];
-    if (en.campoNumero) metaParts.push("Campo " + en.campoNumero);
+    if (en.campoNumero) metaParts.push((en.campoDisciplina ? disciplinaLabel(en.campoDisciplina) + " " : "") + "Campo " + en.campoNumero);
     if (en.oraInizio || en.oraFine) metaParts.push(`${en.oraInizio || "—"}–${en.oraFine || "—"}`);
     if (nomiAllievi(en)) metaParts.push("Allievo: " + nomiAllievi(en));
     if (en.prenotataUltimoMinuto) metaParts.push("Ultimo minuto (+CHF 5)");
@@ -933,7 +951,7 @@ function precompilaRigaModifica(rowEl, en) {
   syncUltimoMinutoField(rowEl);
   if (en.prenotataUltimoMinuto) rowEl.querySelector(".row-ultimominuto").checked = true;
 
-  if (en.campoNumero) rowEl.querySelector(".row-campo").value = en.campoNumero;
+  if (en.campoNumero) rowEl.querySelector(".row-campo").value = en.campoDisciplina ? en.campoDisciplina + "|" + en.campoNumero : en.campoNumero;
   if (en.tipoGruppoId) {
     const gruppoSel = rowEl.querySelector(".row-gruppo");
     if (gruppoSel) gruppoSel.value = en.tipoGruppoId;
@@ -1059,7 +1077,7 @@ async function apriCorrezioneDaLink() {
 function renderCorrezioneVoce(en, opts = {}) {
   const metaParts = [formatDataBreve(en.data)];
   if (en.userNome) metaParts.push(en.userNome);
-  if (en.campoNumero) metaParts.push("Campo " + en.campoNumero);
+  if (en.campoNumero) metaParts.push((en.campoDisciplina ? disciplinaLabel(en.campoDisciplina) + " " : "") + "Campo " + en.campoNumero);
   if (en.oraInizio || en.oraFine) metaParts.push(`${en.oraInizio || "—"}–${en.oraFine || "—"}`);
   if (nomiAllievi(en)) metaParts.push("Allievo: " + nomiAllievi(en));
   if (en.prenotataUltimoMinuto) metaParts.push("Ultimo minuto (+CHF 5)");
