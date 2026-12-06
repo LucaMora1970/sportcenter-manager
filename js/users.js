@@ -197,6 +197,7 @@ async function loadUsers() {
             <button class="btn btn-ghost add-tariffa-btn" data-uid="${u.id}">+ Aggiungi tariffa</button>
             <button class="btn btn-ghost save-tariffa-btn" data-uid="${u.id}">Salva tariffe</button>
           </div>
+          <div class="error-msg tariffe-error" data-uid="${u.id}"></div>
           <p class="tariffa-hint">Date vuote = vale per tutte le ore. Chiudi una tariffa con "Al" e aprine una nuova con "Dal" per un aumento: i periodi già chiusi restano valutati alla tariffa di allora.${u.stipendioFisso ? " Con \"stipendio fisso\" attivo queste tariffe sono ignorate nel Resoconto: le ore restano visibili ma non generano compenso." : ""}</p>
         </div>
 
@@ -459,7 +460,9 @@ function tariffaRowHtml(t = {}) {
 async function onSaveTariffa(e) {
   const btn = e.currentTarget;
   const uid = btn.dataset.uid;
-  const errorEl = document.getElementById("users-list-error");
+  // Errore accanto al bottone: quello in cima alla pagina resta fuori
+  // schermo con una lista lunga e il salvataggio sembra non fare nulla.
+  const errorEl = document.querySelector(`.tariffe-error[data-uid="${uid}"]`) || document.getElementById("users-list-error");
   errorEl.innerHTML = "";
 
   const tariffe = [];

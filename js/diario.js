@@ -1015,13 +1015,22 @@ async function onSalvaModificaVoce(en, rowEl, btn, onSalvato) {
       throw new Error(`Questa modifica si sovrappone a un'altra voce su Campo ${conflitto.campoNumero} (${conflitto.oraInizio}–${conflitto.oraFine}).`);
     }
 
+    // Un campo tolto o cambiato va cancellato davvero: l'update() omette i
+    // campi assenti da "contenuto", quindi il vecchio valore resterebbe.
+    const eliminaSeAssente = {};
+    ["campoNumero", "campoDisciplina"].forEach(k => {
+      if (contenuto[k] == null) eliminaSeAssente[k] = firebase.firestore.FieldValue.delete();
+    });
+
     await db.collection("diario").doc(en.id).update({
+      ...eliminaSeAssente,
       ...contenuto,
       modificatoDaUid: currentProfile.uid,
       modificatoDaNome: currentProfile.nome,
       modificatoAt: firebase.firestore.FieldValue.serverTimestamp()
     });
 
+    Object.keys(eliminaSeAssente).forEach(k => { delete en[k]; });
     Object.assign(en, contenuto, { modificatoDaNome: currentProfile.nome });
     if (onSalvato) onSalvato(en);
     else renderVociDaApprovare(ultimeVociDaApprovare);
