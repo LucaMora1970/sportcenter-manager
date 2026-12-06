@@ -469,6 +469,12 @@ async function onSaveTariffa(e) {
   for (const row of document.querySelectorAll(`.tariffe-container[data-uid="${uid}"] .tariffa-row`)) {
     const importoRaw = row.querySelector(".tariffa-importo").value;
     if (!importoRaw) continue; // riga aggiunta e lasciata vuota
+    // Una data digitata a metà (anno incompleto/troppo lungo) dà value ""
+    // ma badInput: senza questo controllo verrebbe salvata come "nessuna data".
+    if (row.querySelector(".tariffa-dal").validity.badInput || row.querySelector(".tariffa-al").validity.badInput) {
+      showError(errorEl, "Una data non è valida: controlla giorno, mese e anno (4 cifre).");
+      return;
+    }
     const periodoInizio = row.querySelector(".tariffa-dal").value || null;
     const periodoFine = row.querySelector(".tariffa-al").value || null;
     if (periodoInizio && periodoFine && periodoInizio > periodoFine) {
@@ -493,7 +499,14 @@ async function onSaveTariffa(e) {
       tariffe,
       tariffeOrarie: firebase.firestore.FieldValue.delete()
     });
+    // Rilettura dal server: conferma che cosa è stato scritto davvero.
+    const scritta = (await db.collection("users").doc(uid).get({ source: "server" })).data().tariffe || [];
     await loadUsers();
+    const nuovoErrEl = document.querySelector(`.tariffe-error[data-uid="${uid}"]`);
+    if (nuovoErrEl) {
+      nuovoErrEl.style.color = "#7f9e4a";
+      nuovoErrEl.textContent = "Salvato: " + (scritta.map(t => `${disciplinaLabel(t.disciplina)} CHF ${t.importo} dal ${t.periodoInizio || "—"} al ${t.periodoFine || "—"}`).join(" · ") || "nessuna tariffa");
+    }
   } catch (err) {
     showError(errorEl, "Errore: " + err.message);
     btn.disabled = false;
