@@ -10,6 +10,9 @@
 const STAT_MESI = ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"];
 const STAT_MAX_COLORI = 7; // le categorie oltre queste finiscono in "Altro"
 const STAT_ALTRO = "__altro";
+// Contratto di chi ha stipendio fisso, se in Team non è indicato altro.
+const STAT_ORE_SETTIMANALI = 42;
+const STAT_SETTIMANE_VACANZA = 4;
 
 let statDati = null; // { anno, entries, precedenti, tipiById }
 let statRichiesta = 0; // scarta le risposte superate (cambio anno veloce)
@@ -103,9 +106,10 @@ async function statCarica() {
   statEl("stat-caricamento").classList.remove("hidden");
 
   try {
-    const [diarioSnap, tipiSnap] = await Promise.all([
+    const [diarioSnap, tipiSnap, usersSnap] = await Promise.all([
       db.collection("diario").where("data", ">=", `${anno - 1}-01-01`).where("data", "<=", `${anno}-12-31`).get(),
-      db.collection("tipiAttivita").get()
+      db.collection("tipiAttivita").get(),
+      db.collection("users").get()
     ]);
     if (richiesta !== statRichiesta) return;
 
@@ -116,6 +120,7 @@ async function statCarica() {
     statDati = {
       anno,
       tipiById,
+      fissi: usersSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.stipendioFisso && u.attivo !== false),
       entries: tutte.filter(e => e.data.startsWith(anno + "-")),
       precedenti: tutte.filter(e => e.data.startsWith((anno - 1) + "-"))
     };
@@ -143,6 +148,7 @@ function statRender() {
   statEl("stat-ambito").textContent = membro.value ? membro.options[membro.selectedIndex].text : "Tutto il team";
 
   statRenderRiquadri(entries, categorie);
+  statRenderOccupazione();
   statRenderGrafico(entries);
   statEl("stat-categorie").innerHTML = statTabellaMesi("Categoria", categorie);
   statRenderMatrice();
@@ -176,6 +182,98 @@ function statRenderRiquadri(entries, categorie) {
     riquadro("Rispetto al " + (statDati.anno - 1), confronto, prima > 0 ? (inCorso ? "stesso periodo, fino a oggi" : "anno intero") : "nessun dato da confrontare") +
     riquadro("Membri attivi", String(new Set(entries.map(e => e.userId)).size), "con almeno una voce") +
     riquadro("Categoria principale", categorie.length ? categorie[0].nome : "—", categorie.length ? statConUnita(categorie[0].totale) : "");
+}
+
+// Ore dovute e registrate, mese per mese, di chi ha un contratto fisso.
+// Dovute: un quinto delle ore settimanali per ogni giorno lun–ven non
+// festivo, meno le vacanze distribuite in parti uguali sull'anno (il
+// Diario non dice quando sono state prese). Si conta fino a oggi, e
+// dall'inizio del contratto se indicato.
+function statOccupazione(utente) {
+  const anno = statDati.anno;
+  const oreSettimanali = utente.oreSettimanali || STAT_ORE_SETTIMANALI;
+  const settimaneVacanza = utente.settimaneVacanza != null ? utente.settimaneVacanza : STAT_SETTIMANE_VACANZA;
+  const inizio = [utente.inizioContratto || "", anno + "-01-01"].sort()[1];
+  const fine = [toISO(new Date()), anno + "-12-31"].sort()[0];
+  const giorniAnno = (Date.UTC(anno + 1, 0, 1) - Date.UTC(anno, 0, 1)) / 86400000;
+  const vacanzaAlGiorno = settimaneVacanza * oreSettimanali / giorniAnno;
+  const festivi = new Set(IMPOSTAZIONI.festivi || []);
+
+  const mesi = STAT_MESI.map(nome => ({ nome, dovute: 0, registrate: 0, nelPeriodo: false }));
+  for (let g = new Date(anno, 0, 1); g.getFullYear() === anno; g.setDate(g.getDate() + 1)) {
+    const data = toISO(g);
+    if (data < inizio || data > fine) continue;
+    const mese = mesi[g.getMonth()];
+    const lavorativo = g.getDay() !== 0 && g.getDay() !== 6 && !festivi.has(data);
+    mese.nelPeriodo = true;
+    mese.dovute += (lavorativo ? oreSettimanali / 5 : 0) - vacanzaAlGiorno;
+  }
+
+  const voci = statDati.entries.filter(e => e.userId === utente.id);
+  voci.forEach(e => {
+    if (e.data >= inizio && e.data <= fine) mesi[Number(e.data.slice(5, 7)) - 1].registrate += (e.ore || 0);
+  });
+
+  const attivi = mesi.filter(m => m.nelPeriodo);
+  return {
+    nome: utente.nome || utente.id,
+    oreSettimanali,
+    settimaneVacanza,
+    inizio,
+    fine,
+    inizioIndicato: !!utente.inizioContratto,
+    primaVoce: voci.map(e => e.data).sort()[0],
+    festivi: [...festivi].filter(d => d >= inizio && d <= fine).length,
+    mesi: attivi,
+    dovute: attivi.reduce((s, m) => s + m.dovute, 0),
+    registrate: attivi.reduce((s, m) => s + m.registrate, 0)
+  };
+}
+
+function statPercentuale(registrate, dovute) {
+  return dovute > 0 ? Math.round(registrate / dovute * 100) + "%" : "—";
+}
+
+function statOccupazioneHtml(o) {
+  const ore = v => String(Math.round(v * 10) / 10);
+  const riga = (nome, dovute, registrate, tag) => {
+    const diff = Math.round((registrate - dovute) * 10) / 10;
+    return `<tr><td><${tag}>${nome}</${tag}></td><td>${ore(dovute)}</td><td>${ore(registrate)}</td><td>${diff > 0 ? "+" : ""}${diff}</td><td><strong>${statPercentuale(registrate, dovute)}</strong></td></tr>`;
+  };
+  return `
+    <table class="app-table stat-tabella">
+      <thead><tr><th>Mese</th><th>Ore dovute</th><th>Ore registrate</th><th>Differenza</th><th>Occupazione</th></tr></thead>
+      <tbody>${o.mesi.map(m => riga(m.nome, m.dovute, m.registrate, "span")).join("")}</tbody>
+      <tfoot>${riga("Totale", o.dovute, o.registrate, "strong")}</tfoot>
+    </table>`;
+}
+
+function statOccupazioneNota(o) {
+  return `${o.oreSettimanali} ore a settimana, ${o.settimaneVacanza} settimane di vacanza all'anno, dal ${formatDataBreve(o.inizio)} al ${formatDataBreve(o.fine)}, giorni festivi nel periodo: ${o.festivi}.`;
+}
+
+// Chi ha lo stipendio fisso, con tutte le sue ore: il filtro disciplina
+// non si applica, il grado di occupazione vale sul totale.
+function statOccupazioni() {
+  const membro = statEl("stat-membro").value;
+  const scelti = statDati.fissi.filter(u => u.id === membro);
+  return (scelti.length ? scelti : statDati.fissi).map(statOccupazione).filter(o => o.mesi.length);
+}
+
+function statRenderOccupazione() {
+  const lista = statOccupazioni();
+  statEl("stat-occupazione-sezione").classList.toggle("hidden", !lista.length);
+  statEl("stat-occupazione").innerHTML = lista.map(o => `
+    <div class="stat-riquadro stat-occupazione-testa">
+      <div class="stat-riquadro-titolo">${escapeHtml(o.nome)}</div>
+      <div class="stat-riquadro-valore">${statPercentuale(o.registrate, o.dovute)}</div>
+      <div class="stat-riquadro-nota">${Math.round(o.registrate)} ore registrate su ${Math.round(o.dovute)} dovute</div>
+      <div class="stat-misuratore"><div style="width:${o.dovute > 0 ? Math.min(100, o.registrate / o.dovute * 100) : 0}%;"></div></div>
+      <div class="stat-riquadro-nota">${statOccupazioneNota(o)}</div>
+      ${!o.inizioIndicato && o.primaVoce && o.primaVoce.slice(5, 7) !== "01" ? `<div class="error-msg">La prima voce dell'anno è del ${formatDataBreve(o.primaVoce)}: se il contratto è iniziato dopo il 1° gennaio, indica la data in Team.</div>` : ""}
+    </div>
+    <div class="stat-scorri">${statOccupazioneHtml(o)}</div>
+  `).join("");
 }
 
 // Barre mensili impilate per categoria, in HTML puro.
@@ -324,6 +422,7 @@ function statStampa() {
     <div class="stat-stampa">
       <h1>Statistiche attività del team</h1>
       <p>${escapeHtml(statSottotitolo())}</p>
+      ${statOccupazioni().map(o => `<h2>Occupazione — ${escapeHtml(o.nome)}</h2><p>${statOccupazioneNota(o)}</p>${statOccupazioneHtml(o)}`).join("")}
       <h2>Riepilogo per membro e categoria</h2>
       ${statTabellaRiepilogo(statPerMembro(entries), statPerCategoria(entries), entries)}
       ${statDettaglioMembri().map(m => `<h2>${escapeHtml(m.nome)}</h2>${statTabellaMesi("Categoria", m.categorie)}`).join("")}

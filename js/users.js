@@ -188,6 +188,19 @@ async function loadUsers() {
         </div>
         ` : ""}
 
+        ${u.stipendioFisso ? `
+        <div class="team-card-section">
+          <div class="team-card-section-label">Contratto (per l'occupazione nelle Statistiche)</div>
+          <div class="row2">
+            <div class="field"><label>Ore a settimana</label><input type="number" min="1" max="60" step="0.5" class="contratto-ore" value="${u.oreSettimanali || 42}"></div>
+            <div class="field"><label>Settimane di vacanza</label><input type="number" min="0" max="12" step="0.5" class="contratto-vacanze" value="${u.settimaneVacanza != null ? u.settimaneVacanza : 4}"></div>
+          </div>
+          <div class="field"><label>Inizio contratto (facoltativo)</label><input type="date" class="contratto-inizio" value="${escapeHtml(u.inizioContratto || "")}"></div>
+          <button class="btn btn-ghost save-contratto-btn" data-uid="${u.id}">Salva contratto</button>
+          <div class="error-msg contratto-esito"></div>
+        </div>
+        ` : ""}
+
         <div class="team-card-section">
           <div class="team-card-section-label">Tariffe orarie (CHF)</div>
           <div class="tariffe-container" data-uid="${u.id}">
@@ -238,6 +251,9 @@ async function loadUsers() {
   });
   list.querySelectorAll(".toggle-stipendiofisso-btn").forEach(btn => {
     btn.addEventListener("click", onToggleStipendioFisso);
+  });
+  list.querySelectorAll(".save-contratto-btn").forEach(btn => {
+    btn.addEventListener("click", onSaveContratto);
   });
   list.querySelectorAll(".toggle-pagamento-btn").forEach(btn => {
     btn.addEventListener("click", onTogglePagamentoOnline);
@@ -425,6 +441,31 @@ async function onToggleStipendioFisso(e) {
     await loadUsers();
   } catch (err) {
     showError(document.getElementById("users-list-error"), "Errore: " + err.message);
+    btn.disabled = false;
+  }
+}
+
+async function onSaveContratto(e) {
+  const btn = e.currentTarget;
+  const card = btn.closest(".team-card");
+  const esito = card.querySelector(".contratto-esito");
+  const ore = Number(card.querySelector(".contratto-ore").value);
+  const vacanze = card.querySelector(".contratto-vacanze").value;
+  esito.innerHTML = "";
+  if (!(ore > 0 && ore <= 60) || vacanze === "" || !(Number(vacanze) >= 0 && Number(vacanze) <= 12)) {
+    showError(esito, "Controlla ore settimanali e settimane di vacanza.");
+    return;
+  }
+  btn.disabled = true;
+  try {
+    await db.collection("users").doc(btn.dataset.uid).update({
+      oreSettimanali: ore,
+      settimaneVacanza: Number(vacanze),
+      inizioContratto: card.querySelector(".contratto-inizio").value
+    });
+    await loadUsers();
+  } catch (err) {
+    showError(esito, "Errore: " + err.message);
     btn.disabled = false;
   }
 }

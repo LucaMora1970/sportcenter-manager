@@ -1368,6 +1368,10 @@ select:focus, input:focus, textarea:focus {
 .stat-riquadro-titolo, .stat-riquadro-nota { font-size: 0.7rem; color: var(--chalk-grey); }
 .stat-riquadro-valore { font-family: 'Oswald', sans-serif; font-size: 1.4rem; margin: 4px 0 2px; overflow-wrap: anywhere; }
 
+.stat-occupazione-testa { margin-bottom: 8px; }
+.stat-misuratore { height: 8px; border-radius: 4px; background: var(--court-blue-800); overflow: hidden; margin: 6px 0 8px; }
+.stat-misuratore div { height: 100%; background: var(--viz-1); border-radius: 4px; }
+
 .stat-barre { display: flex; gap: 4px; }
 .stat-colonna { flex: 1; min-width: 0; text-align: center; }
 .stat-area { height: 220px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-bottom: 1px solid var(--court-blue-700); padding-top: 4px; }
