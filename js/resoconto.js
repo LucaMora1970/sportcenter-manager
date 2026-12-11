@@ -1359,6 +1359,7 @@ requireAuth(async (profile) => {
   if (hasPermission(profile, "diario:leggi_tutti")) {
     document.getElementById("admin-section").classList.remove("hidden");
     document.getElementById("totale-label").textContent = "Le tue ore nel periodo";
+    initStatistiche();
   }
 
   document.getElementById("period-form").addEventListener("submit", (e) => {

@@ -1350,6 +1350,52 @@ select:focus, input:focus, textarea:focus {
   #print-area tr.spacer td { border: none; padding: 4px; }
 }
 
+/* ---------- Resoconto: scheda Statistiche ---------- */
+
+/* Colori delle categorie, in ordine fisso (verificato per daltonismo su
+   entrambi i temi). */
+:root {
+  --viz-1: #338ced; --viz-2: #e76624; --viz-3: #00a888; --viz-4: #d28e05;
+  --viz-5: #e24d8b; --viz-6: #0aac23; --viz-7: #9887ef; --viz-altro: #6b7d8a;
+}
+:root[data-theme="light"] {
+  --viz-1: #257de0; --viz-2: #f47230; --viz-3: #00b894; --viz-4: #f2a600;
+  --viz-5: #ee7fac; --viz-6: #008a17; --viz-7: #6a4ce2; --viz-altro: #8199a8;
+}
+
+.stat-riquadri { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
+.stat-riquadro { background: var(--court-blue-900); border: 1px solid var(--court-blue-700); border-radius: var(--radius); padding: 12px; min-width: 0; }
+.stat-riquadro-titolo, .stat-riquadro-nota { font-size: 0.7rem; color: var(--chalk-grey); }
+.stat-riquadro-valore { font-family: 'Oswald', sans-serif; font-size: 1.4rem; margin: 4px 0 2px; overflow-wrap: anywhere; }
+
+.stat-barre { display: flex; gap: 4px; }
+.stat-colonna { flex: 1; min-width: 0; text-align: center; }
+.stat-area { height: 220px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-bottom: 1px solid var(--court-blue-700); padding-top: 4px; }
+.stat-totale { font-family: 'Space Mono', monospace; font-size: 0.62rem; color: var(--chalk-grey); margin-bottom: 3px; }
+/* 190px lascia in cima lo spazio per il totale sopra la barra più alta. */
+.stat-area .stat-pila { width: 70%; max-width: 38px; display: flex; flex-direction: column-reverse; gap: 2px; max-height: 190px; flex-shrink: 0; border-radius: 4px 4px 0 0; overflow: hidden; }
+.stat-segmento { min-height: 0; cursor: pointer; }
+.stat-segmento:hover, .stat-segmento:focus { filter: brightness(1.2); outline: none; }
+.stat-mese { font-size: 0.65rem; color: var(--chalk-grey); margin-top: 4px; }
+.stat-legenda { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.75rem; margin-top: 12px; }
+.stat-legenda i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+.stat-tip { font-size: 0.78rem; color: var(--chalk-grey); margin: 8px 0 14px; min-height: 1.2em; }
+
+.stat-scorri { overflow-x: auto; }
+.stat-scorri .stat-tabella th, .stat-scorri .stat-tabella td { padding: 6px 7px; }
+/* La prima colonna resta ferma mentre i mesi scorrono sul telefono. */
+.stat-scorri .stat-tabella th:first-child,
+.stat-scorri .stat-tabella td:first-child { position: sticky; left: 0; background: var(--court-blue-950); text-align: left; }
+.stat-nome { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.stat-nome[aria-pressed="true"] { color: var(--ball); font-weight: 700; }
+
+@media print {
+  .stat-stampa table { font-size: 0.65rem !important; }
+  .stat-stampa th, .stat-stampa td { padding: 3px 4px !important; }
+  .stat-stampa h2, .stat-stampa tr { break-inside: avoid; break-after: auto; }
+  .stat-stampa h2 { break-after: avoid; }
+}
+
 /* Modal generico (usato da Fatture): sotto il loading-overlay (z-index
    1000) così lo spinner resta visibile durante le chiamate. */
 .modal-backdrop {

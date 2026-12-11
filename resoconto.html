@@ -47,6 +47,13 @@
 
   <main>
 
+    <div class="gruppo-pills hidden" id="schede-resoconto">
+      <button type="button" data-scheda="resoconto" aria-pressed="true">Resoconto</button>
+      <button type="button" data-scheda="statistiche" aria-pressed="false">Statistiche</button>
+    </div>
+
+    <div id="resoconto-view">
+
     <div class="section-title"><h2>Periodo</h2></div>
     <div class="row2" style="margin-bottom:16px;">
       <button type="button" class="btn btn-ghost" id="preset-7giorni">Ultimi 7 giorni</button>
@@ -181,6 +188,44 @@
       </div>
     </div>
 
+    </div>
+
+    <div id="statistiche-view" class="hidden">
+      <div class="row2">
+        <div class="field"><label for="stat-anno">Anno</label><select id="stat-anno"></select></div>
+        <div class="field"><label for="stat-misura">Misura</label><select id="stat-misura"><option value="ore">Ore</option><option value="numero">Numero di attività</option></select></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label for="stat-disciplina">Disciplina</label><select id="stat-disciplina"><option value="">Tutte</option></select></div>
+        <div class="field"><label for="stat-membro">Membro del team</label><select id="stat-membro"><option value="">Tutto il team</option></select></div>
+      </div>
+      <div class="error-msg" id="stat-error"></div>
+      <div class="empty-state hidden" id="stat-caricamento"><div class="display">Caricamento…</div></div>
+
+      <div id="stat-contenuto" class="hidden">
+        <div class="stat-riquadri" id="stat-riquadri"></div>
+
+        <hr class="court-divider">
+        <div class="section-title"><h2>Mese per mese — <span id="stat-ambito"></span></h2></div>
+        <div id="stat-grafico"></div>
+        <div id="stat-categorie" class="stat-scorri"></div>
+
+        <hr class="court-divider">
+        <div class="section-title"><h2>Membri per mese</h2></div>
+        <p style="color:var(--chalk-grey);font-size:0.82rem;margin:-6px 0 14px;">Tocca un nome per vedere sopra il suo dettaglio per categoria; toccalo di nuovo per tornare a tutto il team.</p>
+        <div id="stat-matrice" class="stat-scorri"></div>
+
+        <hr class="court-divider">
+        <div class="section-title"><h2>Riepilogo membri e categorie</h2></div>
+        <div id="stat-riepilogo" class="stat-scorri"></div>
+
+        <div class="row2" style="margin-top:12px;">
+          <button type="button" class="btn btn-ghost" id="stat-stampa-btn">Stampa / PDF</button>
+          <button type="button" class="btn btn-ghost" id="stat-csv-btn">Esporta per Excel</button>
+        </div>
+      </div>
+    </div>
+
   </main>
 
   <nav class="bottom-nav">
@@ -214,5 +259,6 @@
 <script src="js/utils.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/resoconto.js"></script>
+<script src="js/statistiche.js"></script>
 </body>
 </html>
