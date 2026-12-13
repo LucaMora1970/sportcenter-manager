@@ -202,22 +202,6 @@ async function loadPersonal(uid, dal, al, config) {
   };
 }
 
-// Tra le tariffe di un tipo attività, trova quella "per tutti" (senza
-// tipo utenza specifico, dato che il diario non lo registra più) il
-// cui periodo copre la data della voce. Se più tariffe si sovrappongono
-// vince quella con periodoInizio più recente.
-function prezzoPerData(tipoAttivita, dataStr) {
-  if (!tipoAttivita || !Array.isArray(tipoAttivita.prezzi)) return null;
-
-  const candidate = tipoAttivita.prezzi
-    .filter(p => !p.tipoUtenzaId)
-    .filter(p => !p.periodoInizio || dataStr >= p.periodoInizio)
-    .filter(p => !p.periodoFine || dataStr <= p.periodoFine)
-    .sort((a, b) => (b.periodoInizio || "").localeCompare(a.periodoInizio || ""))[0];
-
-  return candidate ? candidate.prezzoOra : null;
-}
-
 function fasciaOrariaFor(oraInizio) {
   if (!oraInizio) return null;
   return oraInizio < "17:00" ? "prima_17" : "dopo_17";
@@ -396,9 +380,7 @@ async function loadTutti(dal, al, config) {
   const perTipo = {};
   const perAllievo = {};
   let totaleOre = 0;
-  let totaleCosto = 0;
   let totalePagatoOnline = 0;
-  let vociSenzaTariffa = 0;
 
   entries.forEach(e => {
     const ore = e.ore || 0;
@@ -419,8 +401,12 @@ async function loadTutti(dal, al, config) {
     if (e.pagamentoOnlineStato === "PAID") totalePagatoOnline += (e.pagamentoOnlineImporto || 0);
 
     const tipoKey = (e.tipoAttivitaId || ("legacy:" + (e.tipoAttivita || "altro"))) + "|" + (e.disciplina || "");
-    if (!perTipo[tipoKey]) perTipo[tipoKey] = { nome: tipoAttivitaLabelFor(e), disciplina: e.disciplina, ore: 0, costo: 0 };
+    if (!perTipo[tipoKey]) perTipo[tipoKey] = { nome: tipoAttivitaLabelFor(e), disciplina: e.disciplina, ore: 0, compenso: 0, quotaCampo: 0 };
     perTipo[tipoKey].ore += ore;
+    // Stessi importi delle righe per dipendente (null = non dovuto o non
+    // configurato), così i totali delle due viste coincidono.
+    perTipo[tipoKey].compenso += importi.compenso || 0;
+    perTipo[tipoKey].quotaCampo += importi.quotaCampo || 0;
 
     // Lezioni di gruppo: più allievi sulla stessa voce (allievoIds), tutti
     // presenti per l'intera durata — ognuno riceve le stesse ore. Le voci
@@ -447,16 +433,6 @@ async function loadTutti(dal, al, config) {
       perAllievo[chiave].totale += ore;
       perAllievo[chiave].entries.push(e);
     });
-
-    const prezzoOra = prezzoPerData(importi.tipo, e.data);
-    if (prezzoOra != null) {
-      const costo = ore * prezzoOra;
-      perTipo[tipoKey].costo += costo;
-      totaleCosto += costo;
-    } else {
-      vociSenzaTariffa++;
-    }
-
   });
 
   // Totali del dipendente ricavati dalle sue righe per disciplina, non
@@ -486,11 +462,9 @@ async function loadTutti(dal, al, config) {
     perTipoAttivita: Object.values(perTipo).sort((a, b) => b.ore - a.ore),
     perAllievo: Object.values(perAllievo).sort((a, b) => a.nome.localeCompare(b.nome)),
     totaleOre,
-    totaleCosto,
     totaleQuotaCampo,
     totaleCompenso,
     totalePagatoOnline,
-    vociSenzaTariffa,
     vociSenzaQuotaCampo,
     vociSenzaCompenso
   };
@@ -1266,16 +1240,33 @@ function renderPerTipoAttivita(lista) {
     return;
   }
 
-  el.innerHTML = lista.map(t => `
-    <div class="entry-card">
-      <div class="entry-main">
-        <span class="badge ${t.disciplina}">${escapeHtml(disciplinaLabel(t.disciplina))}</span>
-        <div class="entry-tipo">${escapeHtml(t.nome)}</div>
-        <div class="entry-meta">${t.ore.toFixed(1)}h</div>
-      </div>
-      <div class="entry-ore">CHF ${t.costo.toFixed(2)}</div>
-    </div>
-  `).join("");
+  const importo = v => v > 0 ? "CHF " + v.toFixed(2) : "—";
+
+  el.innerHTML = `
+    <table class="app-table">
+      <thead>
+        <tr><th>Tipo attività</th><th>Ore</th><th>Compenso dal club</th><th>Quota campo al club</th></tr>
+      </thead>
+      <tbody>
+        ${lista.map(t => `
+          <tr>
+            <td><span class="badge ${t.disciplina}">${escapeHtml(disciplinaLabel(t.disciplina))}</span> ${escapeHtml(t.nome)}</td>
+            <td>${t.ore.toFixed(1)}h</td>
+            <td>${importo(t.compenso)}</td>
+            <td>${importo(t.quotaCampo)}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+      <tfoot>
+        <tr>
+          <td><strong>Totale</strong></td>
+          <td><strong>${sommaRighe(lista, "ore").toFixed(1)}h</strong></td>
+          <td><strong>CHF ${sommaRighe(lista, "compenso").toFixed(2)}</strong></td>
+          <td><strong>CHF ${sommaRighe(lista, "quotaCampo").toFixed(2)}</strong></td>
+        </tr>
+      </tfoot>
+    </table>
+  `;
 }
 
 async function calcola() {
@@ -1316,15 +1307,9 @@ async function calcola() {
       filtraERenderAllievi();
 
       document.getElementById("totale-complessivo-ore").innerHTML = `${tutti.totaleOre.toFixed(1)}<small>h</small>`;
-      document.getElementById("totale-complessivo-costo").textContent = `CHF ${tutti.totaleCosto.toFixed(2)}`;
       document.getElementById("totale-quotacampo").textContent = `CHF ${tutti.totaleQuotaCampo.toFixed(2)}`;
       document.getElementById("totale-compenso").textContent = `CHF ${tutti.totaleCompenso.toFixed(2)}`;
       document.getElementById("totale-pagato-online").textContent = `CHF ${tutti.totalePagatoOnline.toFixed(2)}`;
-
-      const warningEl = document.getElementById("tariffe-warning");
-      warningEl.textContent = tutti.vociSenzaTariffa > 0
-        ? `${tutti.vociSenzaTariffa} voci senza tariffa configurata (escluse dal totale costi).`
-        : "";
 
       const quotaWarningEl = document.getElementById("quotacampo-warning");
       quotaWarningEl.textContent = tutti.vociSenzaQuotaCampo > 0
