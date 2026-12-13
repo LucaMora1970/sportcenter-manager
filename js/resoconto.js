@@ -171,6 +171,93 @@ function sommaRighe(righe, campo) {
   return righe.reduce((s, r) => s + (r[campo] || 0), 0);
 }
 
+// Quanto paga il cliente per una voce. In ordine: l'incasso online (soldi
+// veri), il prezzo scritto nel diario, il listino del maestro (stima, per
+// le voci precedenti al campo). null = non si sa.
+function incassoPerEntry(e, utente) {
+  if (e.pagamentoOnlineStato === "PAID") return { importo: e.pagamentoOnlineImporto || 0, stimato: false };
+  if (e.prezzoCliente != null) return { importo: e.prezzoCliente, stimato: false };
+  const stima = prezzoDaListino(utente && utente.prezziCliente, e);
+  return stima == null ? null : { importo: stima, stimato: true };
+}
+
+// Incasso dai clienti per maestro e prestazione, diviso per stagione. Una
+// voce senza prezzo è segnalata solo se la sua attività è in vendita
+// (compare in almeno un listino): "Amministrazione" non è un errore.
+function incassiPerMaestro(entries, usersById) {
+  const inVendita = new Set(Object.values(usersById).flatMap(u => (u.prezziCliente || []).map(r => r.tipoAttivitaId)));
+  const maestri = {};
+  entries.forEach(e => {
+    const utente = usersById[e.userId];
+    const incasso = incassoPerEntry(e, utente);
+    if (!incasso && !inVendita.has(e.tipoAttivitaId)) return;
+
+    if (!maestri[e.userId]) maestri[e.userId] = { nome: e.userNome || (utente && utente.nome) || e.userId, perIlClub: !!(utente && utente.stipendioFisso), righe: {}, online: 0, stimato: 0, senzaPrezzo: 0 };
+    const m = maestri[e.userId];
+    const chiave = (e.tipoAttivitaId || "") + "|" + (e.disciplina || "");
+    if (!m.righe[chiave]) m.righe[chiave] = { nome: tipoAttivitaLabelFor(e), disciplina: e.disciplina, estate: { ore: 0, pezzi: 0, chf: 0 }, inverno: { ore: 0, pezzi: 0, chf: 0 }, totale: { ore: 0, pezzi: 0, chf: 0 } };
+    const riga = m.righe[chiave];
+    const stagione = stagioneDi(e.data);
+    [riga.totale, stagione ? riga[stagione] : null].filter(Boolean).forEach(c => {
+      c.ore += e.ore || 0;
+      c.pezzi += e.quantita || 0;
+      c.chf += incasso ? incasso.importo : 0;
+    });
+    if (!incasso) m.senzaPrezzo++;
+    else if (incasso.stimato) m.stimato += incasso.importo;
+    if (e.pagamentoOnlineStato === "PAID") m.online += incasso.importo;
+  });
+
+  return Object.values(maestri)
+    .map(m => ({ ...m, righe: Object.values(m.righe).sort((a, b) => b.totale.chf - a.totale.chf) }))
+    .sort((a, b) => Number(b.perIlClub) - Number(a.perIlClub) || a.nome.localeCompare(b.nome));
+}
+
+// Stesso HTML a schermo e in stampa.
+function incassiHtml(maestri) {
+  if (maestri.length === 0) return "<p>Nessun incasso nel periodo. I prezzi si impostano in Team, sulla scheda di ogni maestro.</p>";
+  const stagioni = !!(IMPOSTAZIONI.inizioEstate && IMPOSTAZIONI.inizioInverno);
+  const colonne = stagioni ? ["estate", "inverno", "totale"] : ["totale"];
+  const titoli = { estate: "Estate", inverno: "Inverno", totale: "Totale" };
+  const cella = c => {
+    if (!c.ore && !c.pezzi && !c.chf) return "—";
+    const quanto = [c.ore ? c.ore.toFixed(1) + "h" : "", c.pezzi ? c.pezzi + " pz" : ""].filter(Boolean).join(" · ");
+    return `${quanto} · CHF ${c.chf.toFixed(2)}`;
+  };
+  const totaleDi = (m, col) => m.righe.reduce((s, r) => s + r[col].chf, 0);
+
+  const blocchi = maestri.map(m => `
+    <h3 style="margin:16px 0 4px;">${escapeHtml(m.nome)} — incassato ${m.perIlClub ? "per il club" : "per sé"}</h3>
+    <table class="app-table">
+      <thead><tr><th>Prestazione</th>${colonne.map(c => `<th>${titoli[c]}</th>`).join("")}</tr></thead>
+      <tbody>${m.righe.map(r => `
+        <tr><td>${escapeHtml(disciplinaLabel(r.disciplina) || "—")} · ${escapeHtml(r.nome)}</td>${colonne.map(c => `<td>${cella(r[c])}</td>`).join("")}</tr>`).join("")}
+      </tbody>
+      <tfoot><tr><td><strong>Totale</strong></td>${colonne.map(c => `<td><strong>CHF ${totaleDi(m, c).toFixed(2)}</strong></td>`).join("")}</tr></tfoot>
+    </table>
+    <p style="font-size:0.82rem;">${[
+      m.stimato ? `Di cui stimato dal listino: CHF ${m.stimato.toFixed(2)}.` : "",
+      m.online ? `Di cui pagato online, sul conto del club${m.perIlClub ? "" : " (da riversare al maestro)"}: CHF ${m.online.toFixed(2)}.` : "",
+      m.senzaPrezzo ? `${m.senzaPrezzo} voci senza prezzo, non contate.` : ""
+    ].filter(Boolean).join(" ")}</p>
+  `).join("");
+
+  const somma = club => maestri.filter(m => m.perIlClub === club).reduce((s, m) => s + totaleDi(m, "totale"), 0);
+  return blocchi + `
+    <p><strong>Incassato per il club: CHF ${somma(true).toFixed(2)} · Incassato dai collaboratori per sé: CHF ${somma(false).toFixed(2)}</strong></p>
+    ${stagioni ? "" : "<p>Per dividere tra estate e inverno imposta le stagioni in Configurazione → Impostazioni generali.</p>"}`;
+}
+
+function stampaIncassi() {
+  if (!ultimoTutti) return;
+  document.getElementById("print-area").innerHTML = `
+    <h1>Incasso dai clienti</h1>
+    <p>Periodo: ${formatDataBreve(ultimoPeriodo.dal)} – ${formatDataBreve(ultimoPeriodo.al)}</p>
+    ${incassiHtml(ultimoTutti.incassi)}
+  `;
+  window.print();
+}
+
 // Vista personale: le stesse ore di prima, ma ora anche quota campo e
 // compenso per disciplina, calcolati con la stessa funzione della vista
 // admin. Serve il proprio doc users (tariffe orarie e flag quota campo),
@@ -459,6 +546,7 @@ async function loadTutti(dal, al, config) {
 
   return {
     perDipendente,
+    incassi: incassiPerMaestro(entries, usersById),
     perTipoAttivita: Object.values(perTipo).sort((a, b) => b.ore - a.ore),
     perAllievo: Object.values(perAllievo).sort((a, b) => a.nome.localeCompare(b.nome)),
     totaleOre,
@@ -1304,6 +1392,7 @@ async function calcola() {
       renderRiepilogoContabilita(tutti.perDipendente);
       renderDettaglioCostiCompleto(dettaglioCostiCompleto(tutti.perDipendente));
       renderPerTipoAttivita(tutti.perTipoAttivita);
+      document.getElementById("incassi-clienti").innerHTML = incassiHtml(tutti.incassi);
       filtraERenderAllievi();
 
       document.getElementById("totale-complessivo-ore").innerHTML = `${tutti.totaleOre.toFixed(1)}<small>h</small>`;
@@ -1369,6 +1458,7 @@ requireAuth(async (profile) => {
     calcola();
   });
 
+  document.getElementById("stampa-incassi-btn").addEventListener("click", stampaIncassi);
   document.getElementById("stampa-tutti-btn").addEventListener("click", stampaRiepilogoCompleto);
   document.getElementById("stampa-dettaglio-completo-btn").addEventListener("click", stampaDettaglioCostiCompleto);
   document.getElementById("allievi-search-input").addEventListener("input", filtraERenderAllievi);

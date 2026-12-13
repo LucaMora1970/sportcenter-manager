@@ -111,6 +111,22 @@ function renderListino() {
       p ? chf(p.prezzoOra) : "Non impostato"
     ])));
 
+  html += sezione("Prezzi al cliente per maestro",
+    ["Maestro", "Disciplina", "Prestazione", "Periodo", "Condizioni", "Prezzo"], d.users,
+    arr => arr.filter(u => u.attivo !== false)
+      .sort((a, b) => (a.nome || "").localeCompare(b.nome || ""))
+      .flatMap(u => perDisciplina(u.prezziCliente || [], r => (tipiNome[r.tipoAttivitaId] || "") + (r.oraDalle || "")).map(r => [
+        u.nome, disciplinaLabel(r.disciplina), tipiNome[r.tipoAttivitaId] || "tipo eliminato",
+        periodo(r.periodoInizio, r.periodoFine),
+        [
+          r.tipoGiorno === "feriale" ? "feriali" : r.tipoGiorno ? "domenica e festivi" : "",
+          r.oraDalle || r.oraAlle ? `ore ${r.oraDalle || "…"}–${r.oraAlle || "…"}` : "",
+          r.durataMinuti ? r.durataMinuti + "'" : "",
+          r.personeDa || r.personeA ? `${r.personeDa || "…"}–${r.personeA || "…"} persone` : ""
+        ].filter(Boolean).join(", ") || "—",
+        chf(r.prezzo) + " " + unitaPrezzoLabel(r.unita)
+      ])));
+
   html += sezione("Corsi", ["Disciplina", "Corso", "Periodo", "Prezzo"], d.corsi,
     arr => perDisciplina(arr, c => (c.dal || "") + (c.nome || "")).map(c => [
       disciplinaLabel(c.disciplina), c.nome || "—", periodo(c.dal, c.al),

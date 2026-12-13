@@ -81,6 +81,10 @@ function rowHtml(rowId) {
           <select class="row-slot"></select>
         </div>
       </div>
+      <div class="field row-quantita-field">
+        <label>Quantità (pezzi)</label>
+        <input type="number" class="row-quantita" min="1" step="1" value="1">
+      </div>
       <div class="field row-allievo-field hidden">
         <label>Allievi</label>
         <div class="row-allievo-list"></div>
@@ -103,7 +107,7 @@ function rowHtml(rowId) {
         </div>
       </div>
       <div class="row-label row-orari-hint">oppure specifica gli orari</div>
-      <div class="row2">
+      <div class="row2 row-orari">
         <div class="field">
           <label>Ora inizio</label>
           <input type="time" class="row-orainizio-libera">
@@ -113,6 +117,17 @@ function rowHtml(rowId) {
           <label>Ora fine</label>
           <input type="time" class="row-orafine-libera">
           <input type="text" class="row-orafine-auto hidden" readonly tabindex="-1">
+        </div>
+      </div>
+      <div class="row2">
+        <div class="field row-persone-field" style="flex:0 0 130px;">
+          <label>Nr. persone</label>
+          <input type="number" class="row-nrpersone" min="1" step="1">
+        </div>
+        <div class="field">
+          <label>Prezzo al cliente (CHF, totale)</label>
+          <input type="number" class="row-prezzo" min="0" step="0.05">
+          <small class="row-prezzo-hint" style="color:var(--chalk-grey);"></small>
         </div>
       </div>
     </div>
@@ -442,6 +457,8 @@ function addRow() {
   });
   rowEl.querySelector(".row-orainizio-auto").addEventListener("change", () => aggiornaOraFineAuto(rowEl));
   rowEl.querySelector(".row-add-allievo-btn").addEventListener("click", () => addAllievoItem(rowEl));
+  wirePrezzo(rowEl);
+  aggiornaPrezzoRiga(rowEl);
 
   updateRemoveButtons();
 }
@@ -462,6 +479,90 @@ function wireRowRemoval() {
   });
 }
 
+// ---------- Prezzo al cliente ----------
+
+// Listino (users.prezziCliente) del maestro a cui appartiene la voce. Chi
+// approva può non avere il permesso di leggere il profilo altrui: in quel
+// caso non si propone nulla e il prezzo salvato resta com'è.
+const listiniCache = {};
+function listinoDi(uid) {
+  if (!listiniCache[uid]) {
+    listiniCache[uid] = db.collection("users").doc(uid).get()
+      .then(d => (d.exists && d.data().prezziCliente) || [])
+      .catch(() => { delete listiniCache[uid]; return []; });
+  }
+  return listiniCache[uid];
+}
+
+function tipoAPezzo(rowEl) {
+  const tipo = tipoAttivitaSelezionato(rowEl);
+  return !!(tipo && tipo.aPezzo);
+}
+
+// I dati della riga che decidono il prezzo di listino.
+function vocePerPrezzo(rowEl) {
+  const aPezzo = tipoAPezzo(rowEl);
+  const { oraInizio, oraFine } = aPezzo ? {} : orarioRiga(rowEl);
+  const nrOreRaw = rowEl.querySelector(".row-nrore").value;
+  const scelti = [...rowEl.querySelectorAll(".row-allievo-select")].filter(s => s.value).length;
+  return {
+    disciplina: rowEl.querySelector(".row-disciplina").value,
+    tipoAttivitaId: rowEl.querySelector(".row-tipoattivita").value,
+    data: rowEl.dataset.data || document.getElementById("data").value,
+    oraInizio: oraInizio || null,
+    oraFine: oraFine || null,
+    ore: aPezzo ? 0 : (nrOreRaw ? parseFloat(nrOreRaw) : (oraInizio && oraFine ? calcOre(oraInizio, oraFine) : 0)),
+    nrPersone: parseInt(rowEl.querySelector(".row-nrpersone").value, 10) || scelti || null,
+    quantita: aPezzo ? parseInt(rowEl.querySelector(".row-quantita").value, 10) || 0 : null
+  };
+}
+
+async function aggiornaPrezzoRiga(rowEl) {
+  const aPezzo = tipoAPezzo(rowEl);
+  rowEl.classList.toggle("a-pezzo", aPezzo);
+  if (aPezzo) rowEl.querySelectorAll(".row-orari input, .row-orari select, .row-campo-field select, .row-slot-field select").forEach(el => { el.required = false; });
+
+  const voce = vocePerPrezzo(rowEl);
+  const scelti = [...rowEl.querySelectorAll(".row-allievo-select")].filter(s => s.value).length;
+  rowEl.querySelector(".row-nrpersone").placeholder = scelti ? String(scelti) : "";
+
+  const listino = await listinoDi(rowEl.dataset.userId || currentProfile.uid);
+  const proposto = prezzoDaListino(listino, voce);
+  const input = rowEl.querySelector(".row-prezzo");
+  const hint = rowEl.querySelector(".row-prezzo-hint");
+  rowEl.dataset.listino = proposto == null ? "" : String(proposto);
+
+  // Voce in modifica: finché non cambia nulla di ciò che decide il prezzo
+  // resta quello salvato, anche se il listino nel frattempo è cambiato.
+  const firma = JSON.stringify(voce);
+  const invariata = rowEl.dataset.firma === firma;
+  if (!invariata) delete rowEl.dataset.firma;
+  if (!invariata && !rowEl.dataset.manuale) input.value = proposto == null ? "" : proposto.toFixed(2);
+
+  if (proposto == null) hint.textContent = "Nessun prezzo di listino per questa attività.";
+  else if (input.value && Number(input.value) !== proposto) hint.textContent = `Listino: CHF ${proposto.toFixed(2)}`;
+  else hint.textContent = "Dal listino, modificabile.";
+}
+
+function wirePrezzo(rowEl) {
+  const input = rowEl.querySelector(".row-prezzo");
+  // Scritto a mano: non viene più sovrascritto. Svuotandolo si torna al listino.
+  input.addEventListener("input", () => {
+    if (input.value) rowEl.dataset.manuale = "1";
+    else delete rowEl.dataset.manuale;
+    delete rowEl.dataset.firma;
+  });
+  // In bubbling: gira dopo i listener dei singoli campi, che hanno già
+  // aggiornato orari e visibilità.
+  rowEl.addEventListener("change", () => aggiornaPrezzoRiga(rowEl));
+  rowEl.addEventListener("input", e => {
+    if (e.target.matches(".row-nrore, .row-nrpersone, .row-quantita, .row-orainizio-libera, .row-orafine-libera")) aggiornaPrezzoRiga(rowEl);
+  });
+  rowEl.addEventListener("click", e => {
+    if (e.target.closest(".row-allievo-remove")) setTimeout(() => aggiornaPrezzoRiga(rowEl));
+  });
+}
+
 // ---------- Init form ----------
 
 function initForm() {
@@ -474,6 +575,9 @@ function initForm() {
   }
 
   addRow();
+  document.getElementById("data").addEventListener("change", () => {
+    document.querySelectorAll("#rows-container .entry-row").forEach(aggiornaPrezzoRiga);
+  });
   document.getElementById("add-row-btn").addEventListener("click", addRow);
   wireRowRemoval();
   document.getElementById("entry-form").addEventListener("submit", onSubmitEntry);
@@ -495,12 +599,17 @@ async function estraiEntryDaRiga(rowEl, dataVal) {
   const tipoAttivitaSel = rowEl.querySelector(".row-tipoattivita");
   const campoSel = rowEl.querySelector(".row-campo");
   const gruppoSel = rowEl.querySelector(".row-gruppo");
-  const { oraInizio, oraFine } = orarioRiga(rowEl);
+  const aPezzo = tipoAPezzo(rowEl);
+  const { oraInizio, oraFine } = aPezzo ? {} : orarioRiga(rowEl);
   const nrOreRaw = rowEl.querySelector(".row-nrore").value;
   const note = rowEl.querySelector(".row-note").value.trim();
+  const quantita = parseInt(rowEl.querySelector(".row-quantita").value, 10);
 
   let ore;
-  if (nrOreRaw) {
+  if (aPezzo) {
+    if (!(quantita > 0)) throw new Error("Inserisci la quantità.");
+    ore = 0;
+  } else if (nrOreRaw) {
     ore = parseFloat(nrOreRaw);
   } else if (oraInizio && oraFine) {
     ore = calcOre(oraInizio, oraFine);
@@ -523,7 +632,8 @@ async function estraiEntryDaRiga(rowEl, dataVal) {
 
   if (oraInizio) entry.oraInizio = oraInizio;
   if (oraFine) entry.oraFine = oraFine;
-  if (campoSel.value) {
+  if (aPezzo) entry.quantita = quantita;
+  if (campoSel.value && !aPezzo) {
     if (usaCampiAltrui(disciplina)) {
       const [campoDisciplina, campoNumero] = campoSel.value.split("|");
       entry.campoDisciplina = campoDisciplina;
@@ -571,6 +681,20 @@ async function estraiEntryDaRiga(rowEl, dataVal) {
     // leggono ancora "il primo" allievo di una voce.
     entry.allievoId = allievoIds[0];
     entry.allievoNome = allievoNomi[0];
+  }
+
+  // Persone e prezzo al cliente, letti dopo gli allievi.
+  const persone = parseInt(rowEl.querySelector(".row-nrpersone").value, 10)
+    || (entry.allievoIds ? entry.allievoIds.length : 0);
+  if (!aPezzo && persone > 0) entry.nrPersone = persone;
+
+  await aggiornaPrezzoRiga(rowEl);
+  const prezzoRaw = rowEl.querySelector(".row-prezzo").value;
+  if (prezzoRaw !== "") {
+    const prezzo = parseFloat(prezzoRaw);
+    if (!(prezzo >= 0)) throw new Error("Il prezzo al cliente non è valido.");
+    entry.prezzoCliente = prezzo;
+    if (rowEl.dataset.listino !== "") entry.prezzoListino = Number(rowEl.dataset.listino);
   }
 
   return entry;
@@ -721,6 +845,16 @@ function wirePagamentoOnlineButtons(container) {
   });
 }
 
+function metaPrezzo(en) {
+  const parti = [];
+  if (en.quantita) parti.push(`${en.quantita} pz`);
+  if (en.prezzoCliente != null) {
+    const diverso = en.prezzoListino != null && en.prezzoListino !== en.prezzoCliente;
+    parti.push(`Cliente CHF ${en.prezzoCliente.toFixed(2)}${diverso ? ` (listino ${en.prezzoListino.toFixed(2)})` : ""}`);
+  }
+  return parti;
+}
+
 function renderEntries(entries) {
   const list = document.getElementById("entries-list");
   const totalEl = document.getElementById("today-total");
@@ -746,6 +880,7 @@ function renderEntries(entries) {
     if (en.oraInizio || en.oraFine) metaParts.push(`${en.oraInizio || "—"}–${en.oraFine || "—"}`);
     if (en.prenotataUltimoMinuto) metaParts.push("Ultimo minuto (+CHF 5)");
     if (en.note) metaParts.push(en.note);
+    metaParts.push(...metaPrezzo(en));
 
     return `
       <div>
@@ -856,6 +991,7 @@ function renderVociDaApprovare(entries) {
     if (nomiAllievi(en)) metaParts.push("Allievo: " + nomiAllievi(en));
     if (en.prenotataUltimoMinuto) metaParts.push("Ultimo minuto (+CHF 5)");
     if (en.note) metaParts.push(en.note);
+    metaParts.push(...metaPrezzo(en));
 
     return `
       <div class="entry-card">
@@ -948,6 +1084,16 @@ function toggleModificaVoce(en, onSalvato) {
   rowEl.querySelector(".row-orainizio-auto").addEventListener("change", () => aggiornaOraFineAuto(rowEl));
   rowEl.querySelector(".row-add-allievo-btn").addEventListener("click", () => addAllievoItem(rowEl));
 
+  rowEl.dataset.userId = en.userId;
+  rowEl.dataset.data = en.data;
+  if (en.prezzoCliente != null) {
+    rowEl.querySelector(".row-prezzo").value = en.prezzoCliente.toFixed(2);
+    if (en.prezzoCliente !== en.prezzoListino) rowEl.dataset.manuale = "1";
+    rowEl.dataset.firma = JSON.stringify(vocePerPrezzo(rowEl));
+  }
+  wirePrezzo(rowEl);
+  aggiornaPrezzoRiga(rowEl);
+
   container.querySelector(".salva-modifica-btn").addEventListener("click", (e) => onSalvaModificaVoce(en, rowEl, e.currentTarget, onSalvato));
 }
 
@@ -967,6 +1113,8 @@ function precompilaRigaModifica(rowEl, en) {
     if (gruppoSel) gruppoSel.value = en.tipoGruppoId;
   }
   rowEl.querySelector(".row-note").value = en.note || "";
+  if (en.quantita) rowEl.querySelector(".row-quantita").value = en.quantita;
+  if (en.nrPersone && en.nrPersone !== (en.allievoIds || []).length) rowEl.querySelector(".row-nrpersone").value = en.nrPersone;
 
   // Orario: quale dei tre input mostrare dipende da disciplina/tipo
   // attività scelti sopra (slot tennis, auto con durata fissa, o libero) —
@@ -1028,7 +1176,7 @@ async function onSalvaModificaVoce(en, rowEl, btn, onSalvato) {
     // Un campo tolto o cambiato va cancellato davvero: l'update() omette i
     // campi assenti da "contenuto", quindi il vecchio valore resterebbe.
     const eliminaSeAssente = {};
-    ["campoNumero", "campoDisciplina"].forEach(k => {
+    ["campoNumero", "campoDisciplina", "quantita", "nrPersone", "prezzoCliente", "prezzoListino"].forEach(k => {
       if (contenuto[k] == null) eliminaSeAssente[k] = firebase.firestore.FieldValue.delete();
     });
 

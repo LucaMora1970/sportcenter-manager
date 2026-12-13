@@ -115,6 +115,14 @@
       <button type="button" class="btn btn-ghost" id="stampa-lista-allievi-btn" style="margin-top:10px;">Stampa lista allievi</button>
 
       <hr class="court-divider">
+      <div class="section-title"><h2>Incasso dai clienti</h2></div>
+      <p style="color:var(--chalk-grey);font-size:0.82rem;margin:-6px 0 14px;">Quanto paga il cliente per le prestazioni di ogni maestro, secondo diario e listino: non prova che abbia pagato (salvo i pagamenti online). I corsi iscritti dal modulo Corsi non sono inclusi.</p>
+      <div id="incassi-clienti" style="overflow-x:auto;">
+        <div class="empty-state"><div class="display">Caricamento…</div></div>
+      </div>
+      <button type="button" class="btn btn-ghost" id="stampa-incassi-btn" style="margin-top:12px;">Stampa incassi</button>
+
+      <hr class="court-divider">
       <div class="section-title"><h2>Riepilogo per la contabilità</h2></div>
       <p style="color:var(--chalk-grey);font-size:0.82rem;margin:-6px 0 14px;">Vista consolidata per segretaria/contabile: ore, compenso dal club e quota campo al club per ogni dipendente. La stampa riporta anche il dettaglio per disciplina.</p>
       <div id="riepilogo-contabilita-table" style="overflow-x:auto;">
@@ -260,6 +268,7 @@
 <script src="js/firebase-config.js"></script>
 <script src="js/utils.js"></script>
 <script src="js/auth.js"></script>
+<script src="js/prezzi.js"></script>
 <script src="js/resoconto.js"></script>
 <script src="js/statistiche.js"></script>
 </body>

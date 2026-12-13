@@ -284,6 +284,11 @@
           <textarea id="privacy-testo" rows="14" placeholder="Un paragrafo per riga vuota — mostrato così com'è sulla pagina pubblica."></textarea>
         </div>
         <p style="color:var(--chalk-grey);font-size:0.82rem;margin:-6px 0 14px;">Testo mostrato integralmente su <code>privacy.html</code>, linkata dalla checkbox di consenso nel modulo di iscrizione socio. Righe vuote separano i paragrafi.</p>
+        <div class="row2">
+          <div class="field"><label for="inizio-estate">Inizio stagione estiva</label><input type="date" id="inizio-estate"></div>
+          <div class="field"><label for="inizio-inverno">Inizio stagione invernale</label><input type="date" id="inizio-inverno"></div>
+        </div>
+        <p style="color:var(--chalk-grey);font-size:0.82rem;margin:-6px 0 14px;">Valgono ogni anno (conta solo giorno e mese). Dividono l'incasso dai clienti in estate e inverno nel Resoconto.</p>
         <div class="error-msg" id="impostazioni-error"></div>
         <button type="submit" class="btn btn-ghost" id="salva-impostazioni-btn">Salva</button>
       </form>
@@ -552,6 +557,11 @@
         <div class="checkbox-row" style="margin-bottom:16px;">
           <input type="checkbox" id="new-tipoattivita-ultimominuto">
           <label for="new-tipoattivita-ultimominuto">Consente "Prenotata all'ultimo minuto" (+CHF 5 di quota campo, es. Lezione privata tennis)</label>
+        </div>
+
+        <div class="checkbox-row" style="margin-bottom:16px;">
+          <input type="checkbox" id="new-tipoattivita-apezzo">
+          <label for="new-tipoattivita-apezzo">Si vende a pezzo (es. incordatura): nel diario si scrive la quantità, senza campo né orari</label>
         </div>
 
         <div id="prezzi-rows-container"></div>

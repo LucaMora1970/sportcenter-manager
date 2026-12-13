@@ -168,6 +168,12 @@ async function loadImpostazioniForm() {
     await db.collection("impostazioni").doc("generale").set({ privacyTesto: PRIVACY_TESTO_SEED }, { merge: true });
   }
   document.getElementById("privacy-testo").value = IMPOSTAZIONI.privacyTesto;
+  // Salvate come "MM-GG" (valgono ogni anno): nel campo data si mostra l'anno corrente.
+  const anno = new Date().getFullYear();
+  ["inizio-estate:inizioEstate", "inizio-inverno:inizioInverno"].forEach(coppia => {
+    const [id, chiave] = coppia.split(":");
+    document.getElementById(id).value = IMPOSTAZIONI[chiave] ? `${anno}-${IMPOSTAZIONI[chiave]}` : "";
+  });
   renderFestivi();
 }
 
@@ -182,15 +188,19 @@ async function onSaveImpostazioni(e) {
   const chiusuraWeekend = document.getElementById("chiusura-weekend").value;
   const linkDopoSalvaBiglietto = document.getElementById("link-dopo-salva-biglietto").value.trim();
   const privacyTesto = document.getElementById("privacy-testo").value.trim();
+  const inizioEstate = document.getElementById("inizio-estate").value.slice(5);
+  const inizioInverno = document.getElementById("inizio-inverno").value.slice(5);
 
   try {
     if (isNaN(minuti) || minuti < 0) throw new Error("Inserisci un numero di minuti valido.");
     if (!/^\d{2}:\d{2}$/.test(chiusuraWeekend)) throw new Error("Inserisci un orario di chiusura weekend valido.");
-    await db.collection("impostazioni").doc("generale").set({ minutiEliminazioneDiario: minuti, chiusuraWeekend, linkDopoSalvaBiglietto, privacyTesto }, { merge: true });
+    await db.collection("impostazioni").doc("generale").set({ minutiEliminazioneDiario: minuti, chiusuraWeekend, linkDopoSalvaBiglietto, privacyTesto, inizioEstate, inizioInverno }, { merge: true });
     IMPOSTAZIONI.minutiEliminazioneDiario = minuti;
     IMPOSTAZIONI.chiusuraWeekend = chiusuraWeekend;
     IMPOSTAZIONI.linkDopoSalvaBiglietto = linkDopoSalvaBiglietto;
     IMPOSTAZIONI.privacyTesto = privacyTesto;
+    IMPOSTAZIONI.inizioEstate = inizioEstate;
+    IMPOSTAZIONI.inizioInverno = inizioInverno;
   } catch (err) {
     showError(errorEl, "Errore: " + err.message);
   } finally {
@@ -1026,6 +1036,7 @@ function startEditTipoAttivita(tipo) {
   document.getElementById("new-tipoattivita-richiedeallievo").checked = !!tipo.richiedeAllievo;
   document.getElementById("new-tipoattivita-richiedecampo").checked = tipo.richiedeCampo !== false;
   document.getElementById("new-tipoattivita-ultimominuto").checked = !!tipo.ultimoMinutoDisponibile;
+  document.getElementById("new-tipoattivita-apezzo").checked = !!tipo.aPezzo;
 
   document.getElementById("prezzi-rows-container").innerHTML = "";
   (tipo.prezzi || []).forEach(p => addPrezzoRow(p));
@@ -1065,6 +1076,7 @@ async function onCreateTipoAttivita(e) {
   const richiedeAllievo = document.getElementById("new-tipoattivita-richiedeallievo").checked;
   const richiedeCampo = document.getElementById("new-tipoattivita-richiedecampo").checked;
   const ultimoMinutoDisponibile = document.getElementById("new-tipoattivita-ultimominuto").checked;
+  const aPezzo = document.getElementById("new-tipoattivita-apezzo").checked;
 
   const prezzi = [];
   document.querySelectorAll(".prezzo-row").forEach(row => {
@@ -1084,9 +1096,9 @@ async function onCreateTipoAttivita(e) {
   try {
     if (!nome) throw new Error("Inserisci un nome.");
     if (editingTipoAttivitaId) {
-      await db.collection("tipiAttivita").doc(editingTipoAttivitaId).update({ nome, disciplina, ordine, durataMinuti, soggettoQuotaCampo, retribuitoCollaboratore, richiedeAllievo, richiedeCampo, ultimoMinutoDisponibile, prezzi });
+      await db.collection("tipiAttivita").doc(editingTipoAttivitaId).update({ nome, disciplina, ordine, durataMinuti, soggettoQuotaCampo, retribuitoCollaboratore, richiedeAllievo, richiedeCampo, ultimoMinutoDisponibile, aPezzo, prezzi });
     } else {
-      await db.collection("tipiAttivita").add({ nome, disciplina, ordine, durataMinuti, soggettoQuotaCampo, retribuitoCollaboratore, richiedeAllievo, richiedeCampo, ultimoMinutoDisponibile, attivo: true, prezzi });
+      await db.collection("tipiAttivita").add({ nome, disciplina, ordine, durataMinuti, soggettoQuotaCampo, retribuitoCollaboratore, richiedeAllievo, richiedeCampo, ultimoMinutoDisponibile, aPezzo, attivo: true, prezzi });
     }
     cancelEditTipoAttivita();
     await loadTipiAttivita();

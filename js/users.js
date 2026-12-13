@@ -7,6 +7,7 @@ let currentProfile = null;
 let rolesCache = []; // [{id, permessi:[...]}]
 let aziendeCache = []; // [{id, nome, ...}]
 let usersCache = [];
+let tipiAttivitaCache = []; // per i prezzi al cliente
 
 const KNOWN_PERMISSIONS = [
   { id: "*", label: "Amministratore (tutti i permessi)" },
@@ -214,6 +215,25 @@ async function loadUsers() {
           <p class="tariffa-hint">Date vuote = vale per tutte le ore. Chiudi una tariffa con "Al" e aprine una nuova con "Dal" per un aumento: i periodi già chiusi restano valutati alla tariffa di allora.${u.stipendioFisso ? " Con \"stipendio fisso\" attivo queste tariffe sono ignorate nel Resoconto: le ore restano visibili ma non generano compenso." : ""}</p>
         </div>
 
+        <div class="team-card-section">
+          <details class="prezzi-cliente" data-uid="${u.id}">
+            <summary class="team-card-section-label">Prezzi al cliente (${(u.prezziCliente || []).length})</summary>
+            <div class="prezzi-container"></div>
+            <div class="team-card-row" style="margin-top:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-ghost add-prezzo-btn">+ Aggiungi prezzo</button>
+              <button type="button" class="btn btn-ghost save-prezzi-btn">Salva prezzi</button>
+            </div>
+            <div class="team-card-row" style="margin-top:8px;">
+              <select class="copia-prezzi-select">
+                <option value="">Copia prezzi da…</option>
+                ${users.filter(x => x.id !== u.id && (x.prezziCliente || []).length).map(x => `<option value="${x.id}">${escapeHtml(x.nome || x.id)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="error-msg prezzi-esito"></div>
+            <p class="tariffa-hint">È il totale che paga il cliente. I campi lasciati vuoti valgono per tutti i casi; se più righe corrispondono vince la più dettagliata. La fascia oraria guarda l'ora di inizio. Per un aumento chiudi la riga con "Al" e aprine una nuova con "Dal".</p>
+          </details>
+        </div>
+
         <div class="team-card-actions">
           <button class="btn btn-ghost toggle-quotacampo-btn" data-uid="${u.id}" data-quotacampo="${!!u.soggettoQuotaCampo}">
             ${u.soggettoQuotaCampo ? "Rimuovi quota campo" : "Assegna quota campo"}
@@ -243,6 +263,7 @@ async function loadUsers() {
     `;
   }).join("");
 
+  list.querySelectorAll(".prezzi-cliente").forEach(wirePrezziCliente);
   list.querySelectorAll(".toggle-active-btn").forEach(btn => {
     btn.addEventListener("click", onToggleActive);
   });
@@ -284,6 +305,137 @@ async function loadUsers() {
   });
   list.querySelectorAll(".prova-come-btn").forEach(btn => {
     btn.addEventListener("click", () => onProvaComeUtente(btn, "staff", btn.dataset.uid, btn.dataset.nome));
+  });
+}
+
+// ---------- Prezzi al cliente (users.prezziCliente) ----------
+
+function prezzoClienteRowHtml(r = {}) {
+  const opzione = (valore, testo, scelto) => `<option value="${escapeHtml(valore)}" ${valore === (scelto || "") ? "selected" : ""}>${escapeHtml(testo)}</option>`;
+  const campo = (etichetta, html) => `<div class="field"><label>${etichetta}</label>${html}</div>`;
+  const input = (classe, tipo, valore, extra = "") => `<input type="${tipo}" class="${classe}" value="${escapeHtml(String(valore ?? ""))}" ${extra}>`;
+  // Una disciplina disattivata non è in DISCIPLINE: senza la sua opzione
+  // il salvataggio perderebbe la riga.
+  const discipline = [...DISCIPLINE];
+  if (r.disciplina && !discipline.some(d => d.id === r.disciplina)) discipline.push({ id: r.disciplina, label: r.disciplina });
+  return `
+    <div class="row-card prezzo-cliente-row" data-tipo="${escapeHtml(r.tipoAttivitaId || "")}">
+      <button type="button" class="row-remove prezzo-remove-btn">Rimuovi</button>
+      <div class="row-label">Prezzo</div>
+      <div class="row2">
+        ${campo("Disciplina", `<select class="pc-disciplina">${opzione("", "— scegli —", r.disciplina)}${discipline.map(d => opzione(d.id, d.label, r.disciplina)).join("")}</select>`)}
+        ${campo("Prestazione", `<select class="pc-tipo"></select>`)}
+      </div>
+      <div class="row2">
+        ${campo("CHF", input("pc-prezzo", "number", r.prezzo, 'min="0" step="0.05"'))}
+        ${campo("Unità", `<select class="pc-unita">${UNITA_PREZZO.map(u => opzione(u.id, u.label, r.unita || "ora")).join("")}</select>`)}
+      </div>
+      <div class="row2">
+        ${campo("Dal", input("pc-dal", "date", r.periodoInizio))}
+        ${campo("Al", input("pc-al", "date", r.periodoFine))}
+      </div>
+      <div class="row2">
+        ${campo("Giorni", `<select class="pc-giorno">${opzione("", "Tutti", r.tipoGiorno)}${opzione("feriale", "Feriali (lun-sab)", r.tipoGiorno)}${opzione("domenica_festivo", "Domenica e festivi", r.tipoGiorno)}</select>`)}
+        ${campo("Durata (min)", input("pc-durata", "number", r.durataMinuti, 'min="1" step="1"'))}
+      </div>
+      <div class="row2">
+        ${campo("Dalle ore", input("pc-oradalle", "time", r.oraDalle))}
+        ${campo("Alle ore", input("pc-oraalle", "time", r.oraAlle))}
+      </div>
+      <div class="row2">
+        ${campo("Persone da", input("pc-personeda", "number", r.personeDa, 'min="1" step="1"'))}
+        ${campo("Persone a", input("pc-personea", "number", r.personeA, 'min="1" step="1"'))}
+      </div>
+    </div>
+  `;
+}
+
+// Le prestazioni dipendono dalla disciplina scelta nella riga; quelle a
+// pezzo si prezzano solo "al pezzo" e le altre mai.
+function syncPrezzoClienteRiga(row, tipoScelto) {
+  const disciplina = row.querySelector(".pc-disciplina").value;
+  const select = row.querySelector(".pc-tipo");
+  const tipi = tipiAttivitaCache.filter(t => t.disciplina === disciplina);
+  select.innerHTML = `<option value="">— scegli —</option>` + tipi.map(t => `<option value="${t.id}">${escapeHtml(t.nome)}</option>`).join("");
+  if (tipoScelto && !tipi.some(t => t.id === tipoScelto)) {
+    select.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(tipoScelto)}">tipo attività eliminato</option>`);
+  }
+  select.value = tipoScelto || "";
+  syncPrezzoClienteUnita(row);
+}
+
+function syncPrezzoClienteUnita(row) {
+  const tipo = tipiAttivitaCache.find(t => t.id === row.querySelector(".pc-tipo").value);
+  const unita = row.querySelector(".pc-unita");
+  if (!tipo) return;
+  [...unita.options].forEach(o => { o.disabled = (o.value === "pezzo") !== !!tipo.aPezzo; });
+  if (unita.selectedOptions[0].disabled) unita.value = tipo.aPezzo ? "pezzo" : "ora";
+}
+
+function aggiungiPrezziCliente(container, righe) {
+  righe.forEach(r => {
+    container.insertAdjacentHTML("beforeend", prezzoClienteRowHtml(r));
+    syncPrezzoClienteRiga(container.lastElementChild, r.tipoAttivitaId);
+  });
+}
+
+function wirePrezziCliente(box) {
+  const uid = box.dataset.uid;
+  const container = box.querySelector(".prezzi-container");
+  const esito = box.querySelector(".prezzi-esito");
+  const ordine = r => `${r.disciplina}|${(tipiAttivitaCache.find(t => t.id === r.tipoAttivitaId) || {}).nome || ""}|${r.periodoInizio || ""}|${r.oraDalle || ""}|${r.personeDa || 0}|${r.durataMinuti || 0}`;
+  const utente = id => usersCache.find(u => u.id === id) || {};
+  aggiungiPrezziCliente(container, [...(utente(uid).prezziCliente || [])].sort((a, b) => ordine(a).localeCompare(ordine(b))));
+
+  box.querySelector(".add-prezzo-btn").addEventListener("click", () => aggiungiPrezziCliente(container, [{}]));
+  container.addEventListener("click", e => {
+    const btn = e.target.closest(".prezzo-remove-btn");
+    if (btn) btn.closest(".prezzo-cliente-row").remove();
+  });
+  container.addEventListener("change", e => {
+    const row = e.target.closest(".prezzo-cliente-row");
+    if (e.target.matches(".pc-disciplina")) syncPrezzoClienteRiga(row);
+    if (e.target.matches(".pc-tipo")) syncPrezzoClienteUnita(row);
+  });
+  box.querySelector(".copia-prezzi-select").addEventListener("change", e => {
+    const da = utente(e.target.value);
+    if (da.prezziCliente) {
+      aggiungiPrezziCliente(container, da.prezziCliente);
+      esito.textContent = `Prezzi di ${da.nome} aggiunti: controllali e premi "Salva prezzi".`;
+    }
+    e.target.value = "";
+  });
+
+  box.querySelector(".save-prezzi-btn").addEventListener("click", async e => {
+    const btn = e.currentTarget;
+    esito.textContent = "";
+    const prezzi = [];
+    for (const row of container.querySelectorAll(".prezzo-cliente-row")) {
+      const v = classe => row.querySelector(classe).value;
+      const n = classe => v(classe) === "" ? null : Number(v(classe));
+      const riga = {
+        disciplina: v(".pc-disciplina"), tipoAttivitaId: v(".pc-tipo"), unita: v(".pc-unita"), prezzo: n(".pc-prezzo"),
+        periodoInizio: v(".pc-dal") || null, periodoFine: v(".pc-al") || null, tipoGiorno: v(".pc-giorno") || null,
+        oraDalle: v(".pc-oradalle") || null, oraAlle: v(".pc-oraalle") || null,
+        durataMinuti: n(".pc-durata"), personeDa: n(".pc-personeda"), personeA: n(".pc-personea")
+      };
+      if (!riga.disciplina || !riga.tipoAttivitaId || !(riga.prezzo >= 0) || riga.prezzo === null) {
+        showError(esito, "Ogni riga deve avere disciplina, prestazione e CHF.");
+        return;
+      }
+      prezzi.push(riga);
+    }
+    btn.disabled = true;
+    try {
+      await db.collection("users").doc(uid).update({ prezziCliente: prezzi });
+      utente(uid).prezziCliente = prezzi;
+      box.querySelector("summary").textContent = `Prezzi al cliente (${prezzi.length})`;
+      esito.textContent = "Prezzi salvati.";
+    } catch (err) {
+      showError(esito, "Errore: " + err.message);
+    } finally {
+      btn.disabled = false;
+    }
   });
 }
 
@@ -730,6 +882,9 @@ requireAuth(async (profile) => {
 
   await populateRoleSelect();
   await caricaAziendeCache();
+  tipiAttivitaCache = (await db.collection("tipiAttivita").get()).docs
+    .map(d => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => (a.ordine ?? 99) - (b.ordine ?? 99) || (a.nome || "").localeCompare(b.nome || ""));
   await loadUsers();
   await loadRoles();
 });
