@@ -186,6 +186,7 @@ function incassoPerEntry(e, utente) {
 // (compare in almeno un listino): "Amministrazione" non è un errore.
 function incassiPerMaestro(entries, usersById) {
   const inVendita = new Set(Object.values(usersById).flatMap(u => (u.prezziCliente || []).map(r => r.tipoAttivitaId)));
+  const aPezzo = new Set(Object.values(usersById).flatMap(u => (u.prezziCliente || []).filter(r => r.unita === "pezzo").map(r => r.tipoAttivitaId)));
   const maestri = {};
   entries.forEach(e => {
     const utente = usersById[e.userId];
@@ -200,7 +201,7 @@ function incassiPerMaestro(entries, usersById) {
     const stagione = stagioneDi(e.data);
     [riga.totale, stagione ? riga[stagione] : null].filter(Boolean).forEach(c => {
       c.ore += e.ore || 0;
-      c.pezzi += e.quantita || 0;
+      c.pezzi += aPezzo.has(e.tipoAttivitaId) ? quantitaVoce(e) : (e.quantita || 0);
       c.chf += incasso ? incasso.importo : 0;
     });
     if (!incasso) m.senzaPrezzo++;

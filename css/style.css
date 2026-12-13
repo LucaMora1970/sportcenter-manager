@@ -1447,7 +1447,8 @@ select:focus, input:focus, textarea:focus {
 .entry-row.a-pezzo .row-campo-field,
 .entry-row.a-pezzo .row-gruppo-field,
 .entry-row.a-pezzo .row-slot-field,
-.entry-row.a-pezzo .row-nrore-field,
 .entry-row.a-pezzo .row-orari-hint,
 .entry-row.a-pezzo .row-orari,
 .entry-row.a-pezzo .row-persone-field { display: none; }
+/* Il tempo impiegato serve anche quando la disciplina (tennis/padel) nasconde "Nr. ore". */
+.entry-row.a-pezzo .row-nrore-field { display: block !important; }

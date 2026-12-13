@@ -28,6 +28,13 @@ function personeVoce(voce) {
   return voce.allievoId ? 1 : null;
 }
 
+// Pezzi di una voce. Quelle registrate prima del campo Quantità hanno solo
+// le ore: si conta un pezzo ogni 30 minuti (almeno uno).
+function quantitaVoce(voce) {
+  if (voce.quantita != null) return voce.quantita;
+  return voce.ore > 0 ? Math.max(1, Math.round(voce.ore * 2)) : 0;
+}
+
 function durataVoceMinuti(voce) {
   if (voce.oraInizio && voce.oraFine) return Math.round(calcOre(voce.oraInizio, voce.oraFine) * 60);
   return voce.ore ? Math.round(voce.ore * 60) : null;
@@ -68,7 +75,7 @@ function prezzoDaListino(listino, voce) {
   if (!r) return null;
   let fattore = 1;
   if (r.unita === "ora") fattore = voce.ore || 0;
-  if (r.unita === "pezzo") fattore = voce.quantita || 0;
+  if (r.unita === "pezzo") fattore = quantitaVoce(voce);
   if (!fattore) return null;
   return Math.round(r.prezzo * fattore * 100) / 100;
 }

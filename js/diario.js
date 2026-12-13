@@ -511,7 +511,7 @@ function vocePerPrezzo(rowEl) {
     data: rowEl.dataset.data || document.getElementById("data").value,
     oraInizio: oraInizio || null,
     oraFine: oraFine || null,
-    ore: aPezzo ? 0 : (nrOreRaw ? parseFloat(nrOreRaw) : (oraInizio && oraFine ? calcOre(oraInizio, oraFine) : 0)),
+    ore: nrOreRaw ? parseFloat(nrOreRaw) : (oraInizio && oraFine ? calcOre(oraInizio, oraFine) : 0),
     nrPersone: parseInt(rowEl.querySelector(".row-nrpersone").value, 10) || scelti || null,
     quantita: aPezzo ? parseInt(rowEl.querySelector(".row-quantita").value, 10) || 0 : null
   };
@@ -608,7 +608,8 @@ async function estraiEntryDaRiga(rowEl, dataVal) {
   let ore;
   if (aPezzo) {
     if (!(quantita > 0)) throw new Error("Inserisci la quantità.");
-    ore = 0;
+    // Il tempo impiegato resta: serve per compenso e statistiche.
+    ore = nrOreRaw ? parseFloat(nrOreRaw) : 0;
   } else if (nrOreRaw) {
     ore = parseFloat(nrOreRaw);
   } else if (oraInizio && oraFine) {
@@ -1113,7 +1114,7 @@ function precompilaRigaModifica(rowEl, en) {
     if (gruppoSel) gruppoSel.value = en.tipoGruppoId;
   }
   rowEl.querySelector(".row-note").value = en.note || "";
-  if (en.quantita) rowEl.querySelector(".row-quantita").value = en.quantita;
+  if (tipoAPezzo(rowEl)) rowEl.querySelector(".row-quantita").value = quantitaVoce(en) || 1;
   if (en.nrPersone && en.nrPersone !== (en.allievoIds || []).length) rowEl.querySelector(".row-nrpersone").value = en.nrPersone;
 
   // Orario: quale dei tre input mostrare dipende da disciplina/tipo
@@ -1132,7 +1133,7 @@ function precompilaRigaModifica(rowEl, en) {
     if (en.oraInizio) rowEl.querySelector(".row-orainizio-libera").value = en.oraInizio;
     if (en.oraFine) rowEl.querySelector(".row-orafine-libera").value = en.oraFine;
   }
-  if (!en.oraInizio && en.ore) rowEl.querySelector(".row-nrore").value = en.ore;
+  if ((!en.oraInizio || tipoAPezzo(rowEl)) && en.ore) rowEl.querySelector(".row-nrore").value = en.ore;
 
   // Allievi: un elemento per ciascuno già associato alla voce, al posto
   // di quello vuoto creato di default da syncAllievoField.
