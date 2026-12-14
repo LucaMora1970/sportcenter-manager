@@ -193,7 +193,7 @@ function incassiPerMaestro(entries, usersById) {
     const incasso = incassoPerEntry(e, utente);
     if (!incasso && !inVendita.has(e.tipoAttivitaId)) return;
 
-    if (!maestri[e.userId]) maestri[e.userId] = { nome: e.userNome || (utente && utente.nome) || e.userId, perIlClub: !!(utente && utente.stipendioFisso), righe: {}, online: 0, stimato: 0, senzaPrezzo: 0 };
+    if (!maestri[e.userId]) maestri[e.userId] = { uid: e.userId, nome: e.userNome || (utente && utente.nome) || e.userId, perIlClub: !!(utente && utente.stipendioFisso), righe: {}, online: 0, stimato: 0, senzaPrezzo: 0 };
     const m = maestri[e.userId];
     const chiave = (e.tipoAttivitaId || "") + "|" + (e.disciplina || "");
     if (!m.righe[chiave]) m.righe[chiave] = { nome: tipoAttivitaLabelFor(e), disciplina: e.disciplina, estate: { ore: 0, pezzi: 0, chf: 0 }, inverno: { ore: 0, pezzi: 0, chf: 0 }, totale: { ore: 0, pezzi: 0, chf: 0 } };
@@ -212,6 +212,48 @@ function incassiPerMaestro(entries, usersById) {
   return Object.values(maestri)
     .map(m => ({ ...m, righe: Object.values(m.righe).sort((a, b) => b.totale.chf - a.totale.chf) }))
     .sort((a, b) => Number(b.perIlClub) - Number(a.perIlClub) || a.nome.localeCompare(b.nome));
+}
+
+// ---------- Incassato per il club (solo stipendio fisso) ----------
+//
+// Stessi importi di "Incasso dai clienti", raggruppati per disciplina:
+// chi ha lo stipendio fisso incassa per il club, gli altri per sé.
+function totaleIncasso(m, colonna = "totale") {
+  return m ? m.righe.reduce((s, r) => s + r[colonna].chf, 0) : 0;
+}
+
+// Cosa rende incompleto o presunto il totale: va sempre letto accanto
+// all'importo.
+function noteIncasso(m) {
+  if (!m) return "";
+  return [
+    m.stimato ? `di cui stimato dal listino CHF ${m.stimato.toFixed(2)}` : "",
+    m.senzaPrezzo ? `${m.senzaPrezzo} voci senza prezzo, non contate` : ""
+  ].filter(Boolean).join(" · ");
+}
+
+function incassoClubHtml(d) {
+  if (!d.stipendioFisso) return "";
+  const m = d.incasso;
+  if (!m) return "<p><strong>Incassato per il club:</strong> nessun importo (controlla i prezzi al cliente in Team).</p>";
+
+  const colonne = IMPOSTAZIONI.inizioEstate && IMPOSTAZIONI.inizioInverno ? ["estate", "inverno", "totale"] : ["totale"];
+  const titoli = { estate: "Estate", inverno: "Inverno", totale: "Totale" };
+  const discipline = [...new Set(m.righe.map(r => r.disciplina))];
+  const chf = v => v > 0 ? "CHF " + v.toFixed(2) : "—";
+  const perDisciplina = (disc, col) => totaleIncasso({ righe: m.righe.filter(r => r.disciplina === disc) }, col);
+  const note = noteIncasso(m);
+
+  return `
+    <table class="app-table">
+      <thead><tr><th>Incassato per il club</th>${colonne.map(c => `<th>${titoli[c]}</th>`).join("")}</tr></thead>
+      <tbody>${discipline.map(disc => `
+        <tr><td>${escapeHtml(disciplinaLabel(disc) || "—")}</td>${colonne.map(c => `<td>${chf(perDisciplina(disc, c))}</td>`).join("")}</tr>`).join("")}
+      </tbody>
+      <tfoot><tr><td><strong>Totale</strong></td>${colonne.map(c => `<td><strong>CHF ${totaleIncasso(m, c).toFixed(2)}</strong></td>`).join("")}</tr></tfoot>
+    </table>
+    ${note ? `<p style="font-size:0.82rem;">Incasso: ${note}.</p>` : ""}
+  `;
 }
 
 // Stesso HTML a schermo e in stampa.
@@ -540,6 +582,9 @@ async function loadTutti(dal, al, config) {
     };
   }).sort((a, b) => b.totale - a.totale);
 
+  const incassi = incassiPerMaestro(entries, usersById);
+  perDipendente.forEach(d => { d.incasso = d.stipendioFisso ? incassi.find(m => m.uid === d.uid) || null : null; });
+
   const totaleQuotaCampo = sommaRighe(perDipendente, "quotaCampo");
   const totaleCompenso = sommaRighe(perDipendente, "compenso");
   const vociSenzaQuotaCampo = sommaRighe(perDipendente, "vociSenzaQuotaCampo");
@@ -547,7 +592,7 @@ async function loadTutti(dal, al, config) {
 
   return {
     perDipendente,
-    incassi: incassiPerMaestro(entries, usersById),
+    incassi,
     perTipoAttivita: Object.values(perTipo).sort((a, b) => b.ore - a.ore),
     perAllievo: Object.values(perAllievo).sort((a, b) => a.nome.localeCompare(b.nome)),
     totaleOre,
@@ -714,6 +759,7 @@ function renderDipendenti(lista) {
       </div>
       ${disciplineTableHtml(d)}
       ${dettaglioCostiTableHtml(d.dettaglioCosti)}
+      <div style="overflow-x:auto;">${incassoClubHtml(d)}</div>
       <div class="dipendente-actions">
         <button type="button" class="btn btn-ghost toggle-dettaglio-btn" data-uid="${d.uid}">Dettaglio</button>
         <button type="button" class="btn btn-ghost stampa-btn" data-uid="${d.uid}">Stampa / PDF</button>
@@ -996,7 +1042,7 @@ function dettaglioCostiStampaHtml(dettaglio) {
 
 // Tabella di stampa condivisa tra il report di un singolo dipendente
 // (vista admin) e il report personale (vista collaboratore).
-function stampaReport({ nome, entries, totale, quotaCampo, compenso, pagatoOnline, perDisciplina, dettaglioCosti }) {
+function stampaReport({ nome, entries, totale, quotaCampo, compenso, pagatoOnline, perDisciplina, dettaglioCosti, incassoHtml = "" }) {
   const perGiorno = {};
   entries.forEach(en => {
     if (!perGiorno[en.data]) perGiorno[en.data] = [];
@@ -1030,6 +1076,7 @@ function stampaReport({ nome, entries, totale, quotaCampo, compenso, pagatoOnlin
     <p>Periodo: ${formatDataBreve(ultimoPeriodo.dal)} – ${formatDataBreve(ultimoPeriodo.al)}</p>
     ${riepilogoDisciplineStampaHtml(perDisciplina)}
     ${dettaglioCostiStampaHtml(dettaglioCosti)}
+    ${incassoHtml}
     <h2>Dettaglio</h2>
     <table>
       <thead>
@@ -1046,7 +1093,7 @@ function stampaReport({ nome, entries, totale, quotaCampo, compenso, pagatoOnlin
 function stampaReportDipendente(uid) {
   const dipendente = (ultimoTutti.perDipendente || []).find(d => d.uid === uid);
   if (!dipendente) return;
-  stampaReport({ nome: dipendente.nome, entries: dipendente.entries, totale: dipendente.totale, quotaCampo: dipendente.quotaCampo, compenso: dipendente.compenso, pagatoOnline: dipendente.pagatoOnline, perDisciplina: dipendente.perDisciplina, dettaglioCosti: dipendente.dettaglioCosti });
+  stampaReport({ nome: dipendente.nome, entries: dipendente.entries, totale: dipendente.totale, quotaCampo: dipendente.quotaCampo, compenso: dipendente.compenso, pagatoOnline: dipendente.pagatoOnline, perDisciplina: dipendente.perDisciplina, dettaglioCosti: dipendente.dettaglioCosti, incassoHtml: incassoClubHtml(dipendente) });
 }
 
 function stampaReportPersonale() {
@@ -1103,11 +1150,12 @@ function renderRiepilogoContabilita(lista) {
   const totCompenso = lista.reduce((s, d) => s + d.compenso, 0);
   const totQuota = lista.reduce((s, d) => s + d.quotaCampo, 0);
   const totOnline = lista.reduce((s, d) => s + d.pagatoOnline, 0);
+  const totClub = lista.reduce((s, d) => s + totaleIncasso(d.incasso), 0);
 
   el.innerHTML = `
     <table class="app-table">
       <thead>
-        <tr><th>Dipendente</th><th>Ore</th><th>Compenso dal club</th><th>Quota campo al club</th><th>Pagato online</th></tr>
+        <tr><th>Dipendente</th><th>Ore</th><th>Compenso dal club</th><th>Quota campo al club</th><th>Pagato online</th><th>Incassato per il club</th></tr>
       </thead>
       <tbody>
         ${lista.map(d => `
@@ -1117,6 +1165,7 @@ function renderRiepilogoContabilita(lista) {
             <td>${d.compenso > 0 ? "CHF " + d.compenso.toFixed(2) : "—"}</td>
             <td>${d.quotaCampo > 0 ? "CHF " + d.quotaCampo.toFixed(2) : "—"}</td>
             <td>${d.pagatoOnline > 0 ? `<span class="chip-audit approvato">Incassato online CHF ${d.pagatoOnline.toFixed(2)}</span>` : "—"}</td>
+            <td>${d.incasso ? `CHF ${totaleIncasso(d.incasso).toFixed(2)}${noteIncasso(d.incasso) ? `<br><small>${noteIncasso(d.incasso)}</small>` : ""}` : "—"}</td>
           </tr>
         `).join("")}
       </tbody>
@@ -1127,6 +1176,7 @@ function renderRiepilogoContabilita(lista) {
           <td><strong>CHF ${totCompenso.toFixed(2)}</strong></td>
           <td><strong>CHF ${totQuota.toFixed(2)}</strong></td>
           <td><strong>CHF ${totOnline.toFixed(2)}</strong></td>
+          <td><strong>CHF ${totClub.toFixed(2)}</strong></td>
         </tr>
       </tfoot>
     </table>
@@ -1248,6 +1298,7 @@ function stampaRiepilogoCompleto() {
       <td><strong>${importo(d.compenso)}</strong></td>
       <td><strong>${importo(d.quotaCampo)}</strong></td>
       <td><strong>${importo(d.pagatoOnline)}</strong></td>
+      <td><strong>${d.incasso ? importo(totaleIncasso(d.incasso)) : "—"}</strong>${noteIncasso(d.incasso) ? `<br><small>${noteIncasso(d.incasso)}</small>` : ""}</td>
     </tr>
     ${(d.perDisciplina || []).map(r => `
       <tr>
@@ -1256,22 +1307,24 @@ function stampaRiepilogoCompleto() {
         <td>${cella(r.compenso, r.vociSenzaCompenso)}</td>
         <td>${cella(r.quotaCampo, r.vociSenzaQuotaCampo)}</td>
         <td>${importo(r.pagatoOnline)}</td>
+        <td>${d.incasso ? importo(totaleIncasso({ righe: d.incasso.righe.filter(x => x.disciplina === r.disciplina) })) : "—"}</td>
       </tr>
     `).join("")}
-    <tr class="spacer"><td colspan="5"></td></tr>
+    <tr class="spacer"><td colspan="6"></td></tr>
   `).join("");
 
   const totOre = lista.reduce((s, d) => s + d.totale, 0);
   const totCompenso = lista.reduce((s, d) => s + d.compenso, 0);
   const totQuota = lista.reduce((s, d) => s + d.quotaCampo, 0);
   const totOnline = lista.reduce((s, d) => s + d.pagatoOnline, 0);
+  const totClub = lista.reduce((s, d) => s + totaleIncasso(d.incasso), 0);
 
   document.getElementById("print-area").innerHTML = `
     <h1>Riepilogo complessivo dipendenti</h1>
     <p>Periodo: ${formatDataBreve(ultimoPeriodo.dal)} – ${formatDataBreve(ultimoPeriodo.al)}</p>
     <table>
       <thead>
-        <tr><th>Dipendente / disciplina</th><th>Ore</th><th>Compenso dal club (CHF)</th><th>Quota campo al club (CHF)</th><th>Pagato online (CHF)</th></tr>
+        <tr><th>Dipendente / disciplina</th><th>Ore</th><th>Compenso dal club (CHF)</th><th>Quota campo al club (CHF)</th><th>Pagato online (CHF)</th><th>Incassato per il club (CHF)</th></tr>
       </thead>
       <tbody>${righe}</tbody>
       <tfoot>
@@ -1281,6 +1334,7 @@ function stampaRiepilogoCompleto() {
           <th>${totCompenso.toFixed(2)}</th>
           <th>${totQuota.toFixed(2)}</th>
           <th>${totOnline.toFixed(2)}</th>
+          <th>${totClub.toFixed(2)}</th>
         </tr>
       </tfoot>
     </table>
