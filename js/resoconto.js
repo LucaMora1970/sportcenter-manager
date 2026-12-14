@@ -193,15 +193,22 @@ function incassiPerMaestro(entries, usersById) {
     const incasso = incassoPerEntry(e, utente);
     if (!incasso && !inVendita.has(e.tipoAttivitaId)) return;
 
-    if (!maestri[e.userId]) maestri[e.userId] = { uid: e.userId, nome: e.userNome || (utente && utente.nome) || e.userId, perIlClub: !!(utente && utente.stipendioFisso), righe: {}, online: 0, stimato: 0, senzaPrezzo: 0 };
+    if (!maestri[e.userId]) maestri[e.userId] = { uid: e.userId, nome: e.userNome || (utente && utente.nome) || e.userId, perIlClub: !!(utente && utente.stipendioFisso), righe: {}, voci: [], online: 0, stimato: 0, senzaPrezzo: 0 };
     const m = maestri[e.userId];
     const chiave = (e.tipoAttivitaId || "") + "|" + (e.disciplina || "");
     if (!m.righe[chiave]) m.righe[chiave] = { nome: tipoAttivitaLabelFor(e), disciplina: e.disciplina, estate: { ore: 0, pezzi: 0, chf: 0 }, inverno: { ore: 0, pezzi: 0, chf: 0 }, totale: { ore: 0, pezzi: 0, chf: 0 } };
     const riga = m.righe[chiave];
     const stagione = stagioneDi(e.data);
+    const pezzi = aPezzo.has(e.tipoAttivitaId) ? quantitaVoce(e) : (e.quantita || 0);
+    m.voci.push({
+      id: e.id, data: e.data, oraInizio: e.oraInizio, oraFine: e.oraFine, disciplina: e.disciplina,
+      nome: riga.nome, allievi: nomiAllievi(e) || "", ore: e.ore || 0, pezzi,
+      importo: incasso ? incasso.importo : null,
+      origine: !incasso ? "senza prezzo" : e.pagamentoOnlineStato === "PAID" ? "pagato online" : incasso.stimato ? "stimato dal listino" : "dal diario"
+    });
     [riga.totale, stagione ? riga[stagione] : null].filter(Boolean).forEach(c => {
       c.ore += e.ore || 0;
-      c.pezzi += aPezzo.has(e.tipoAttivitaId) ? quantitaVoce(e) : (e.quantita || 0);
+      c.pezzi += pezzi;
       c.chf += incasso ? incasso.importo : 0;
     });
     if (!incasso) m.senzaPrezzo++;
@@ -232,7 +239,30 @@ function noteIncasso(m) {
   ].filter(Boolean).join(" · ");
 }
 
-function incassoClubHtml(d) {
+// Le voci che compongono il totale, comprese quelle senza prezzo (da
+// sistemare). Il link per correggere c'è solo a schermo.
+function vociIncassoHtml(m, stampa) {
+  const voci = m.voci.slice().sort((a, b) => a.data.localeCompare(b.data) || (a.oraInizio || "").localeCompare(b.oraInizio || ""));
+  const righe = voci.map(v => `
+    <tr>
+      <td>${formatDataBreve(v.data)}${v.oraInizio ? `<br><small>${v.oraInizio}–${v.oraFine || "—"}</small>` : ""}</td>
+      <td>${escapeHtml(disciplinaLabel(v.disciplina) || "—")} · ${escapeHtml(v.nome)}</td>
+      <td>${escapeHtml(v.allievi || "—")}</td>
+      <td>${[v.ore ? v.ore.toFixed(2) + "h" : "", v.pezzi ? v.pezzi + " pz" : ""].filter(Boolean).join(" · ") || "—"}</td>
+      <td>${v.importo == null ? "—" : "CHF " + v.importo.toFixed(2)}</td>
+      <td>${v.origine}${!stampa && v.importo == null && v.id ? ` · <a href="${linkCorrezioneVoce(v)}">correggi</a>` : ""}</td>
+    </tr>`).join("");
+
+  return `
+    <table class="app-table">
+      <thead><tr><th>Data</th><th>Prestazione</th><th>Allievi</th><th>Ore / pezzi</th><th>Incasso</th><th>Prezzo</th></tr></thead>
+      <tbody>${righe}</tbody>
+      <tfoot><tr><td colspan="4"><strong>Totale</strong></td><td><strong>CHF ${totaleIncasso(m).toFixed(2)}</strong></td><td></td></tr></tfoot>
+    </table>
+  `;
+}
+
+function incassoClubHtml(d, stampa = false) {
   if (!d.stipendioFisso) return "";
   const m = d.incasso;
   if (!m) return "<p><strong>Incassato per il club:</strong> nessun importo (controlla i prezzi al cliente in Team).</p>";
@@ -253,6 +283,9 @@ function incassoClubHtml(d) {
       <tfoot><tr><td><strong>Totale</strong></td>${colonne.map(c => `<td><strong>CHF ${totaleIncasso(m, c).toFixed(2)}</strong></td>`).join("")}</tr></tfoot>
     </table>
     ${note ? `<p style="font-size:0.82rem;">Incasso: ${note}.</p>` : ""}
+    ${stampa
+      ? `<h2>Voci incassate per il club</h2>${vociIncassoHtml(m, true)}`
+      : `<details style="margin:6px 0 12px;"><summary>Dettaglio voci incassate (${m.voci.length})</summary>${vociIncassoHtml(m, false)}</details>`}
   `;
 }
 
@@ -1093,7 +1126,7 @@ function stampaReport({ nome, entries, totale, quotaCampo, compenso, pagatoOnlin
 function stampaReportDipendente(uid) {
   const dipendente = (ultimoTutti.perDipendente || []).find(d => d.uid === uid);
   if (!dipendente) return;
-  stampaReport({ nome: dipendente.nome, entries: dipendente.entries, totale: dipendente.totale, quotaCampo: dipendente.quotaCampo, compenso: dipendente.compenso, pagatoOnline: dipendente.pagatoOnline, perDisciplina: dipendente.perDisciplina, dettaglioCosti: dipendente.dettaglioCosti, incassoHtml: incassoClubHtml(dipendente) });
+  stampaReport({ nome: dipendente.nome, entries: dipendente.entries, totale: dipendente.totale, quotaCampo: dipendente.quotaCampo, compenso: dipendente.compenso, pagatoOnline: dipendente.pagatoOnline, perDisciplina: dipendente.perDisciplina, dettaglioCosti: dipendente.dettaglioCosti, incassoHtml: incassoClubHtml(dipendente, true) });
 }
 
 function stampaReportPersonale() {
