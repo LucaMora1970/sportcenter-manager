@@ -193,19 +193,13 @@ function incassiPerMaestro(entries, usersById) {
     const incasso = incassoPerEntry(e, utente);
     if (!incasso && !inVendita.has(e.tipoAttivitaId)) return;
 
-    if (!maestri[e.userId]) maestri[e.userId] = { uid: e.userId, nome: e.userNome || (utente && utente.nome) || e.userId, perIlClub: !!(utente && utente.stipendioFisso), righe: {}, voci: [], online: 0, stimato: 0, senzaPrezzo: 0 };
+    if (!maestri[e.userId]) maestri[e.userId] = { uid: e.userId, nome: e.userNome || (utente && utente.nome) || e.userId, perIlClub: !!(utente && utente.stipendioFisso), righe: {}, online: 0, stimato: 0, senzaPrezzo: 0 };
     const m = maestri[e.userId];
     const chiave = (e.tipoAttivitaId || "") + "|" + (e.disciplina || "");
     if (!m.righe[chiave]) m.righe[chiave] = { nome: tipoAttivitaLabelFor(e), disciplina: e.disciplina, estate: { ore: 0, pezzi: 0, chf: 0 }, inverno: { ore: 0, pezzi: 0, chf: 0 }, totale: { ore: 0, pezzi: 0, chf: 0 } };
     const riga = m.righe[chiave];
     const stagione = stagioneDi(e.data);
     const pezzi = aPezzo.has(e.tipoAttivitaId) ? quantitaVoce(e) : (e.quantita || 0);
-    m.voci.push({
-      id: e.id, data: e.data, oraInizio: e.oraInizio, oraFine: e.oraFine, disciplina: e.disciplina,
-      nome: riga.nome, allievi: nomiAllievi(e) || "", ore: e.ore || 0, pezzi,
-      importo: incasso ? incasso.importo : null,
-      origine: !incasso ? "senza prezzo" : e.pagamentoOnlineStato === "PAID" ? "pagato online" : incasso.stimato ? "stimato dal listino" : "dal diario"
-    });
     [riga.totale, stagione ? riga[stagione] : null].filter(Boolean).forEach(c => {
       c.ore += e.ore || 0;
       c.pezzi += pezzi;
@@ -221,9 +215,16 @@ function incassiPerMaestro(entries, usersById) {
     .sort((a, b) => Number(b.perIlClub) - Number(a.perIlClub) || a.nome.localeCompare(b.nome));
 }
 
+// Quantità e importo di una prestazione in una stagione.
+function cellaIncasso(c) {
+  if (!c.ore && !c.pezzi && !c.chf) return "—";
+  const quanto = [c.ore ? c.ore.toFixed(1) + "h" : "", c.pezzi ? c.pezzi + " pz" : ""].filter(Boolean).join(" · ");
+  return `${quanto} · CHF ${c.chf.toFixed(2)}`;
+}
+
 // ---------- Incassato per il club (solo stipendio fisso) ----------
 //
-// Stessi importi di "Incasso dai clienti", raggruppati per disciplina:
+// Stessi importi di "Incasso dai clienti", una riga per prestazione:
 // chi ha lo stipendio fisso incassa per il club, gli altri per sé.
 function totaleIncasso(m, colonna = "totale") {
   return m ? m.righe.reduce((s, r) => s + r[colonna].chf, 0) : 0;
@@ -239,53 +240,26 @@ function noteIncasso(m) {
   ].filter(Boolean).join(" · ");
 }
 
-// Le voci che compongono il totale, comprese quelle senza prezzo (da
-// sistemare). Il link per correggere c'è solo a schermo.
-function vociIncassoHtml(m, stampa) {
-  const voci = m.voci.slice().sort((a, b) => a.data.localeCompare(b.data) || (a.oraInizio || "").localeCompare(b.oraInizio || ""));
-  const righe = voci.map(v => `
-    <tr>
-      <td>${formatDataBreve(v.data)}${v.oraInizio ? `<br><small>${v.oraInizio}–${v.oraFine || "—"}</small>` : ""}</td>
-      <td>${escapeHtml(disciplinaLabel(v.disciplina) || "—")} · ${escapeHtml(v.nome)}</td>
-      <td>${escapeHtml(v.allievi || "—")}</td>
-      <td>${[v.ore ? v.ore.toFixed(2) + "h" : "", v.pezzi ? v.pezzi + " pz" : ""].filter(Boolean).join(" · ") || "—"}</td>
-      <td>${v.importo == null ? "—" : "CHF " + v.importo.toFixed(2)}</td>
-      <td>${v.origine}${!stampa && v.importo == null && v.id ? ` · <a href="${linkCorrezioneVoce(v)}">correggi</a>` : ""}</td>
-    </tr>`).join("");
-
-  return `
-    <table class="app-table">
-      <thead><tr><th>Data</th><th>Prestazione</th><th>Allievi</th><th>Ore / pezzi</th><th>Incasso</th><th>Prezzo</th></tr></thead>
-      <tbody>${righe}</tbody>
-      <tfoot><tr><td colspan="4"><strong>Totale</strong></td><td><strong>CHF ${totaleIncasso(m).toFixed(2)}</strong></td><td></td></tr></tfoot>
-    </table>
-  `;
-}
-
-function incassoClubHtml(d, stampa = false) {
+function incassoClubHtml(d) {
   if (!d.stipendioFisso) return "";
   const m = d.incasso;
   if (!m) return "<p><strong>Incassato per il club:</strong> nessun importo (controlla i prezzi al cliente in Team).</p>";
 
   const colonne = IMPOSTAZIONI.inizioEstate && IMPOSTAZIONI.inizioInverno ? ["estate", "inverno", "totale"] : ["totale"];
   const titoli = { estate: "Estate", inverno: "Inverno", totale: "Totale" };
-  const discipline = [...new Set(m.righe.map(r => r.disciplina))];
-  const chf = v => v > 0 ? "CHF " + v.toFixed(2) : "—";
-  const perDisciplina = (disc, col) => totaleIncasso({ righe: m.righe.filter(r => r.disciplina === disc) }, col);
+  const righe = m.righe.slice().sort((a, b) =>
+    (disciplinaLabel(a.disciplina) || "").localeCompare(disciplinaLabel(b.disciplina) || "") || b.totale.chf - a.totale.chf);
   const note = noteIncasso(m);
 
   return `
     <table class="app-table">
       <thead><tr><th>Incassato per il club</th>${colonne.map(c => `<th>${titoli[c]}</th>`).join("")}</tr></thead>
-      <tbody>${discipline.map(disc => `
-        <tr><td>${escapeHtml(disciplinaLabel(disc) || "—")}</td>${colonne.map(c => `<td>${chf(perDisciplina(disc, c))}</td>`).join("")}</tr>`).join("")}
+      <tbody>${righe.map(r => `
+        <tr><td>${escapeHtml(disciplinaLabel(r.disciplina) || "—")} · ${escapeHtml(r.nome)}</td>${colonne.map(c => `<td>${cellaIncasso(r[c])}</td>`).join("")}</tr>`).join("")}
       </tbody>
       <tfoot><tr><td><strong>Totale</strong></td>${colonne.map(c => `<td><strong>CHF ${totaleIncasso(m, c).toFixed(2)}</strong></td>`).join("")}</tr></tfoot>
     </table>
     ${note ? `<p style="font-size:0.82rem;">Incasso: ${note}.</p>` : ""}
-    ${stampa
-      ? `<h2>Voci incassate per il club</h2>${vociIncassoHtml(m, true)}`
-      : `<details style="margin:6px 0 12px;"><summary>Dettaglio voci incassate (${m.voci.length})</summary>${vociIncassoHtml(m, false)}</details>`}
   `;
 }
 
@@ -295,11 +269,6 @@ function incassiHtml(maestri) {
   const stagioni = !!(IMPOSTAZIONI.inizioEstate && IMPOSTAZIONI.inizioInverno);
   const colonne = stagioni ? ["estate", "inverno", "totale"] : ["totale"];
   const titoli = { estate: "Estate", inverno: "Inverno", totale: "Totale" };
-  const cella = c => {
-    if (!c.ore && !c.pezzi && !c.chf) return "—";
-    const quanto = [c.ore ? c.ore.toFixed(1) + "h" : "", c.pezzi ? c.pezzi + " pz" : ""].filter(Boolean).join(" · ");
-    return `${quanto} · CHF ${c.chf.toFixed(2)}`;
-  };
   const totaleDi = (m, col) => m.righe.reduce((s, r) => s + r[col].chf, 0);
 
   const blocchi = maestri.map(m => `
@@ -307,7 +276,7 @@ function incassiHtml(maestri) {
     <table class="app-table">
       <thead><tr><th>Prestazione</th>${colonne.map(c => `<th>${titoli[c]}</th>`).join("")}</tr></thead>
       <tbody>${m.righe.map(r => `
-        <tr><td>${escapeHtml(disciplinaLabel(r.disciplina) || "—")} · ${escapeHtml(r.nome)}</td>${colonne.map(c => `<td>${cella(r[c])}</td>`).join("")}</tr>`).join("")}
+        <tr><td>${escapeHtml(disciplinaLabel(r.disciplina) || "—")} · ${escapeHtml(r.nome)}</td>${colonne.map(c => `<td>${cellaIncasso(r[c])}</td>`).join("")}</tr>`).join("")}
       </tbody>
       <tfoot><tr><td><strong>Totale</strong></td>${colonne.map(c => `<td><strong>CHF ${totaleDi(m, c).toFixed(2)}</strong></td>`).join("")}</tr></tfoot>
     </table>
@@ -1126,7 +1095,7 @@ function stampaReport({ nome, entries, totale, quotaCampo, compenso, pagatoOnlin
 function stampaReportDipendente(uid) {
   const dipendente = (ultimoTutti.perDipendente || []).find(d => d.uid === uid);
   if (!dipendente) return;
-  stampaReport({ nome: dipendente.nome, entries: dipendente.entries, totale: dipendente.totale, quotaCampo: dipendente.quotaCampo, compenso: dipendente.compenso, pagatoOnline: dipendente.pagatoOnline, perDisciplina: dipendente.perDisciplina, dettaglioCosti: dipendente.dettaglioCosti, incassoHtml: incassoClubHtml(dipendente, true) });
+  stampaReport({ nome: dipendente.nome, entries: dipendente.entries, totale: dipendente.totale, quotaCampo: dipendente.quotaCampo, compenso: dipendente.compenso, pagatoOnline: dipendente.pagatoOnline, perDisciplina: dipendente.perDisciplina, dettaglioCosti: dipendente.dettaglioCosti, incassoHtml: incassoClubHtml(dipendente) });
 }
 
 function stampaReportPersonale() {
